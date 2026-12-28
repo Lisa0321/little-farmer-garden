@@ -19,8 +19,9 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head>
 <body>
-<div id="world"><canvas id="scene" aria-label="3D 花園，點植物可以看詳細資料"></canvas>
+<div id="world"><canvas id="scene" tabindex="0" aria-label="3D 花園，點植物可以看詳細資料；走進花園時可以用方向鍵走動"></canvas>
   <div id="weather" hidden></div>
+  <button id="mode" type="button" hidden></button>
   <button id="bubble" type="button" hidden></button>
   <p id="loading">小農夫正在整理花園…</p>
 </div>

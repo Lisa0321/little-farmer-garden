@@ -152,7 +152,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.go === n || (b.dataset.go === 'plants' && /^(plant|form|gone|check)$/.test(n)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   if (n === 'form') formUi(); loadPhotos();
 }
-function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(form|gone|check|settings)$/.test(n)) $('#panel').classList.add('tall'); else $('#panel').classList.remove('tall'); garden?.look(n === 'plant' ? id : null); render(); }
+function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(n === 'plant' ? id : null); render(); }
 async function loadPhotos() {
   for (const img of document.querySelectorAll('img[data-photo]')) {
     try { let b = await photoDb('readonly', s => s.get(img.dataset.photo)); if (!b && img.dataset.drive && cloud()) { const j = await api('photo', { driveId: img.dataset.drive }); b = toBlob(j.image); await photoDb('readwrite', s => s.put(b, img.dataset.photo)); } if (b) { img.onload = () => URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); } } catch { /* 沒有照片就留空格 */ }
@@ -176,7 +176,7 @@ function report(id, act) {
   const p = get(id); if (!p) return; const old = p.adj || 1, type = act === 'toodry' ? 'water' : act, lid = log(id, type, act === 'toodry' ? { text: '乾過頭了' } : {});
   const adj = act === 'stillwet' ? old * 0.88 : act === 'toodry' ? old * 1.12 : old; if (adj !== old) save({ ...p, adj: Math.max(0.3, Math.min(2.5, adj)) });
   refresh(); toast(`${p.name}：${LOGNAME[type]}，已記下`, () => { put('log', lid, {}, true); if (adj !== old) save({ ...get(id), adj: old }); refresh(); });
-  say(PRAISE[act], 6000); if (garden && !/^(stillwet|keep|skip)/.test(act)) { $('#panel').classList.remove('tall'); garden.act(id, type); }
+  say(PRAISE[act], 6000); if (garden && !/^(stillwet|keep|skip)/.test(act)) { sheet(''); garden.act(id, type); }
   if (act === 'move' || act === 'repot') { go('form:' + id); say(act === 'move' ? '幫我更新它的新位置。' : '新盆子多大？幫我改一下。'); }
 }
 const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
@@ -234,14 +234,20 @@ document.addEventListener('submit', async e => {
 });
 $('#file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f || !editing) return; try { editing.blob = await shrink(f); editing.url = URL.createObjectURL(editing.blob); go('check:' + editing.id); } catch { toast('這張照片打不開，換一張試試'); } });
 $('#restore').addEventListener('change', async e => { try { const j = JSON.parse(await e.target.files[0].text()), ok = Object.values(j).filter(r => r && r.id && r.kind && r.data && r.updatedAt); if (!ok.length) throw 0; let n = 0; ok.forEach(r => { if (!recs[r.id] || recs[r.id].updatedAt < r.updatedAt) { recs[r.id] = { ...r, dirty: true }; n++; } }); LS.set('recs', recs); dropGps(); refresh(); syncSoon(); toast(`還原完成，更新 ${n} 筆`); } catch { toast('這不是花園的備份檔'); } });
-$('#grip').onclick = () => $('#panel').classList.toggle('tall');
+$('#grip').onclick = () => { const c = $('#panel').classList; sheet(c.contains('low') ? '' : c.contains('tall') ? '' : walking ? 'low' : 'tall'); };
+/* 兩種看法：俯瞰、走進花園。走進去時手機面板先收起來，畫面比較大 */
+let walking = false;
+const MODE = ['<svg viewBox="0 0 24 24"><circle cx="13" cy="4.500" r="2"/><path d="M12 9l-3 3M12 9l1 6 3 6M13 15l-4 6M12 9l4 3h3"/></svg>走進花園', '<svg viewBox="0 0 24 24"><path d="M12 5 21 10 12 15 3 10zM3 14.500l9 5 9-5"/></svg>俯瞰花園'];
+function sheet(to) { const c = $('#panel').classList; c.toggle('tall', to === 'tall'); c.toggle('low', to === 'low' && walking); document.body.classList.toggle('low', c.contains('low')); size(); }
+function modeUi() { const b = $('#mode'); b.innerHTML = MODE[+walking]; b.hidden = !garden; }
+$('#mode').onclick = () => { walking = !walking; garden.walk(walking); document.body.classList.toggle('walk', walking); modeUi(); sheet(walking ? 'low' : ''); $('#scene').focus({ preventScroll: true }); if (walking) toast(matchMedia('(pointer:fine)').matches ? '點地面走過去，拖曳看四周，也可以用方向鍵' : '點地面走過去，拖曳看四周'); };
 $('#bubble').onclick = () => { tipN = 0; go('today'); };
 
 /* ---- 啟動 ---- */
-function size() { if (!garden) return; const wide = innerWidth >= 860; garden.resize(innerWidth, innerHeight, { bottom: wide ? 0 : Math.round(innerHeight * (innerHeight <= 480 ? 0.58 : 0.46)) - 24, right: wide ? 416 : 0 }); }
+function size() { if (!garden) return; const wide = innerWidth >= 860; garden.resize(innerWidth, innerHeight, { bottom: wide ? 0 : $('#panel').classList.contains('low') ? $('#tabs').offsetHeight + 2 : Math.round(innerHeight * (innerHeight <= 480 ? 0.58 : 0.46)) - 24, right: wide ? 416 : 0 }); }
 try {
-  garden = createGarden($('#scene'), { onPick: id => go('plant:' + id), onFarmer: () => { bubbleT = 0; greet(); } });
-  garden.onFrame = () => { const b = $('#bubble'); if (b.hidden) return; const p = garden.head(), w = b.offsetWidth, room = innerWidth >= 860 ? innerWidth - 416 : innerWidth, x = Math.max(8, Math.min(room - w - 8, p.x - w / 2)), y = Math.max(76, p.y - b.offsetHeight - 10); b.style.transform = `translate(${x}px,${y}px)`; b.style.setProperty('--tail', Math.max(20, Math.min(w - 20, p.x - x)) + 'px'); };
+  garden = createGarden($('#scene'), { onPick: id => go('plant:' + id), onFarmer: () => { bubbleT = 0; greet(); }, onWalk: () => sheet('low') }); modeUi();
+  garden.onFrame = () => { const b = $('#bubble'); if (b.hidden) return; const p = garden.head(); if (p.off) { b.style.transform = 'translate(-999px,0)'; return; } const w = b.offsetWidth, room = innerWidth >= 860 ? innerWidth - 416 : innerWidth, x = Math.max(8, Math.min(room - w - 8, p.x - w / 2)), y = Math.max(76, p.y - b.offsetHeight - 10); b.style.transform = `translate(${x}px,${y}px)`; b.style.setProperty('--tail', Math.max(20, Math.min(w - 20, p.x - x)) + 'px'); };
   size(); addEventListener('resize', size); $('#loading').remove();
 } catch (e) { console.error(e); $('#loading').textContent = '這台裝置開不了 3D 花園，但下方的照顧提醒都能用。'; }
 window.gardenStats = () => garden && garden.stats();

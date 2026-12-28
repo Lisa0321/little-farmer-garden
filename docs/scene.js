@@ -1,7 +1,7 @@
 // 3D 花園的畫面與動作。省效能的做法：模型合併（見 models.js）、共用材質、平常鎖 30fps、跑不動就自動降畫質。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { SPOTS, HOME, FLOOR, laneAt, laneOf, FARMER_SCALE, plantGroup, farmer, island } from './models.js';
+import { SPOTS, HOME, FLOOR, laneAt, laneOf, FARMER_SCALE, MID, DECK, plantGroup, farmer, island, outside } from './models.js';
 export { SPOTS };
 const S6 = new THREE.SphereGeometry(1, 6, 5), V = new THREE.Vector3();
 
@@ -21,15 +21,15 @@ for (const k in ICONS) {
 }
 
 /* ---- 主程式 ---- */
-export function createGarden(canvas, { onPick, onFarmer }) {
+export function createGarden(canvas, { onPick, onFarmer, onWalk }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'default' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(20, 1, 1, 130), ctl = new OrbitControls(cam, canvas);
-  cam.position.setFromSphericalCoords(40, 0.93, 0.62); ctl.target.set(0, 0.4, 0.25); cam.position.add(ctl.target);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(20, 1, 1, 130), top = new THREE.PerspectiveCamera(20, 1, 1, 130), ctl = new OrbitControls(top, canvas); // top 是俯瞰鏡頭，cam 是實際畫面
+  top.position.setFromSphericalCoords(40, 0.93, 0.62); ctl.target.set(0, 0.4, 0.25); top.position.add(ctl.target);
   Object.assign(ctl, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minDistance: 13, maxDistance: 74, minPolarAngle: 0.3, maxPolarAngle: 1.36, rotateSpeed: 0.6 });
   const hemi = new THREE.HemisphereLight('#fffaf0', '#c0b088', 1.7), fill = new THREE.DirectionalLight('#fff4e4', 0.55), sun = new THREE.DirectionalLight('#fff3d6', 2.4);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 1, far: 50 }); sun.shadow.normalBias = 0.04; sun.shadow.radius = 4;
-  scene.add(hemi, sun, fill, island());
+  const yard = outside(); yard.visible = false; scene.add(hemi, sun, fill, island(), yard);
   const F = farmer(); F.position.set(HOME.x, FLOOR, HOME.z); F.rotation.y = 0.62; scene.add(F);
   // 雨與澆水的水滴
   const rainN = 260, rp = new Float32Array(rainN * 6), rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
@@ -47,13 +47,60 @@ export function createGarden(canvas, { onPick, onFarmer }) {
     // 讓花園落在沒有被面板擋住的區域正中央
     cam.aspect = vw / vh; cam.setViewOffset(vw, vh, 0, 0, W0, H0); cam.updateProjectionMatrix();
   }
-  function fit() { const vw = W0 - inset.right, vh = Math.max(80, H0 - inset.bottom), a = vw / vh, d = Math.min(72, Math.max(38, 39.5 / Math.min(1, a * 0.92))); cam.position.sub(ctl.target).setLength(d).add(ctl.target); }
+  function fit() { const vw = W0 - inset.right, vh = Math.max(80, H0 - inset.bottom), a = vw / vh, d = Math.min(72, Math.max(38, 39.5 / Math.min(1, a * 0.92))); top.position.sub(ctl.target).setLength(d).add(ctl.target); }
+
+  /* 走進花園：第一人稱。k 是從俯瞰（0）飛進花園（1）的進度 */
+  const me = { on: false, k: 0, x: 2.95, z: 3.2, y: 1.7, yaw: 0, pitch: -0.2, path: [], face: null, done: null, turn: true, stuck: 0, best: 9 }, keys = new Set(), eye = new THREE.Object3D(); eye.rotation.order = 'YXZ';
+  const aim = (x, z) => Math.atan2(me.x - x, me.z - z), BODY = 0.3, SOLID = 1.72, LIMIT = 5.1;
+  /** 不能走進桌椅、盆栽和籬笆裡，碰到就沿著邊滑過去 */
+  function push(x, z) {
+    const out = (cx, cz, r) => { const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz) || 0.01; if (d < r) { x = cx + dx / d * r; z = cz + dz / d * r; } };
+    out(0, MID, SOLID + BODY); plants.forEach(g => out(g.position.x, g.position.z, 0.42 + BODY));
+    return [Math.max(-LIMIT, Math.min(LIMIT, x)), Math.max(MID - LIMIT, Math.min(MID + LIMIT, z))];
+  }
+  function clearLine(x, z) {
+    const dx = x - me.x, dz = z - me.z, l = dx * dx + dz * dz || 1, hit = (cx, cz, r) => { const t = Math.max(0, Math.min(1, ((cx - me.x) * dx + (cz - me.z) * dz) / l)); return Math.hypot(me.x + dx * t - cx, me.z + dz * t - cz) < r - 0.04; };
+    return !hit(0, MID, SOLID + BODY) && ![...plants.values()].some(g => hit(g.position.x, g.position.z, 0.42 + BODY));
+  }
+  function walkTo(x, z, face, done) { [x, z] = push(x, z); me.path = clearLine(x, z) ? [[x, z]] : route(x, z, me); me.face = face || null; me.done = done || null; me.turn = true; me.stuck = 0; me.best = 99; }
+  /** 走到盆栽正前方 */
+  function visit(id, done) { const g = plants.get(id); if (!g) return; const { x, z } = g.position, w = z - MID, m = Math.abs(x) > 3.5 && Math.abs(w) > 3.5 ? 3 : 2.5, c = v => Math.max(-m, Math.min(m, v)); walkTo(c(x), c(w) + MID, [x, z, 0.75], done); }
+  function moveMe(dt) {
+    const f = (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0) - (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), r = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0), sp = 2.3 * dt;
+    let yaw = null, pitch = null;
+    if (f || s || r) { me.path = []; me.face = me.done = null; me.yaw += r * dt * 1.9; const l = Math.hypot(f, s) || 1, a = Math.sin(me.yaw), b = Math.cos(me.yaw); [me.x, me.z] = push(me.x + (-a * f + b * s) / l * sp, me.z + (-b * f - a * s) / l * sp); }
+    else if (me.path.length) {
+      const [x, z] = me.path[0], d = Math.hypot(x - me.x, z - me.z);
+      if (d < me.best - 0.02) { me.best = d; me.stuck = 0; } else me.stuck += dt;
+      if (d < 0.08 || me.stuck > 0.7) { me.path.shift(); me.best = 99; me.stuck = 0; } else { const k = Math.min(1, sp / d); if (d > 0.4) yaw = aim(x, z); [me.x, me.z] = push(me.x + (x - me.x) * k, me.z + (z - me.z) * k); }
+    } else if (me.face) {
+      const [x, z, h] = me.face; yaw = aim(x, z); pitch = Math.atan2(h - me.y, Math.hypot(x - me.x, z - me.z));
+      if (me.done) { const g = me.done; me.done = null; g(); }
+      if (Math.abs(Math.sin((yaw - me.yaw) / 2)) < 0.01 && Math.abs(pitch - me.pitch) < 0.02) me.face = null;
+    }
+    // 走動時鏡頭跟著轉向；使用者自己拖曳時就不搶
+    if (me.turn && yaw != null) me.yaw += Math.atan2(Math.sin(yaw - me.yaw), Math.cos(yaw - me.yaw)) * Math.min(1, dt * 4.5);
+    if (me.turn && pitch != null) me.pitch += (pitch - me.pitch) * Math.min(1, dt * 4.5);
+    const deck = Math.max(Math.abs(me.x), Math.abs(me.z - MID)) < DECK.half ? DECK.y : FLOOR; me.y += (1.6 + deck - me.y) * Math.min(1, dt * 9);
+  }
+  /** 把俯瞰鏡頭和第一人稱鏡頭依進度混合成實際畫面 */
+  function moveCam(dt, real) {
+    const goal = me.on ? 1 : 0; if (me.k !== goal) me.k = still ? goal : goal ? Math.min(1, me.k + real / 1.3) : Math.max(0, me.k - real / 1.3);
+    const k = me.k * me.k * (3 - 2 * me.k); if (me.k > 0) moveMe(dt);
+    eye.position.set(me.x, me.y, me.z); eye.rotation.set(me.pitch, me.yaw, 0);
+    cam.position.lerpVectors(top.position, eye.position, k); cam.quaternion.slerpQuaternions(top.quaternion, eye.quaternion, k);
+    // 直式畫面比較窄，視角開大一點才看得到兩側
+    const wide = Math.max(58, Math.min(78, 2 * Math.atan(Math.tan(0.44) / cam.aspect) * 180 / Math.PI)), fov = 20 + (wide - 20) * k, near = me.k > 0.5 ? 0.12 : 1;
+    if (Math.abs(fov - cam.fov) > 0.01 || near !== cam.near) { cam.fov = fov; cam.near = near; cam.updateProjectionMatrix(); }
+    yard.visible = me.k > 0; yard.userData.lawn.material.opacity = k; const up = Math.min(1, (k - 0.35) / 0.45); yard.userData.trees.visible = up > 0.1; yard.userData.trees.scale.y = Math.max(0.1, up);
+    F.visible = me.k < 0.6 || Math.hypot(F.position.x - me.x, F.position.z - me.z) > 0.85; // 擦身而過時不要擋住整個畫面
+  }
 
   /* 農夫的動作：走道移動 → 做事 → 休息 */
   let q = [], cur = null, acting = null, step = 0, restUntil = performance.now() + 7000, facing = 0.62;
   /** 沿著平台外圍的走道，挑比較近的方向繞過去 */
-  function route(x, z) {
-    const a = laneOf(F.position.x, F.position.z), b = laneOf(x, z), d = ((b - a + 6) % 4) - 2, pts = [laneAt(a)];
+  function route(x, z, from = F.position) {
+    const a = laneOf(from.x, from.z), b = laneOf(x, z), d = ((b - a + 6) % 4) - 2, pts = [laneAt(a)];
     if (d > 0) for (let c = Math.floor(a) + 1; c < a + d; c++) pts.push(laneAt(c)); else for (let c = Math.ceil(a) - 1; c > a + d; c--) pts.push(laneAt(c));
     pts.push(laneAt(b), [x, z]); return pts;
   }
@@ -93,28 +140,38 @@ export function createGarden(canvas, { onPick, onFarmer }) {
   let slow = 0, frames = 0, fpsT = 0, fps = 0;
   function frame(now) {
     requestAnimationFrame(frame);
-    const active = now < busyUntil || (acting && acting.act !== 'look'), gap = now - last;
+    const active = now < busyUntil || me.path.length || me.face || keys.size || me.k !== (me.on ? 1 : 0) || (acting && acting.act !== 'look'), gap = now - last;
     if (!active && gap < 31) return;
     const dt = Math.min(0.06, gap / 1000); last = now;
     frames++; if (now - fpsT > 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; slow = fps < 24 && fps > 7 ? slow + 1 : 0; if (slow >= 4 && tier < 2 && !document.hidden) { tier++; slow = 0; layout(); } }
     moveFarmer(dt, now); updateFx(dt);
-    plants.forEach(g => { const u = g.userData, v = u.v; u.top.rotation.z = (still ? 0 : Math.sin(now / 1100 + u.phase) * 0.035) + (v.droop ? 0.22 : 0); if (u.icon) u.icon.position.y = u.iy + (still ? 0 : Math.sin(now / 350 + u.phase) * 0.06); if (u.pop > 0) { u.pop -= dt; const b = 1 + Math.sin(u.pop * 14) * 0.1 * Math.max(0, u.pop); u.top.scale.set(u.gs * b, u.gs * u.dy * (2 - b), u.gs * b); } });
+    plants.forEach(g => { const u = g.userData, v = u.v; u.top.rotation.z = (still ? 0 : Math.sin(now / 1100 + u.phase) * 0.035) + (v.droop ? 0.22 : 0); if (u.icon) { const near = me.k > 0.5 ? Math.max(0.3, Math.min(1, Math.hypot(g.position.x - me.x, g.position.z - me.z) / 5)) : 1; u.icon.scale.setScalar(0.62 * near); u.icon.position.y = u.iy - (1 - near) * 0.45 + (still ? 0 : Math.sin(now / 350 + u.phase) * 0.06 * near); } if (u.pop > 0) { u.pop -= dt; const b = 1 + Math.sin(u.pop * 14) * 0.1 * Math.max(0, u.pop); u.top.scale.set(u.gs * b, u.gs * u.dy * (2 - b), u.gs * b); } });
     if (rainL.visible) { drops.forEach((d, i) => { d[1] -= dt * 11; if (d[1] < 0) d[1] = 7; rp.set([d[0], d[1], d[2], d[0] + 0.03, d[1] + 0.3, d[2]], i * 6); }); rg.attributes.position.needsUpdate = true; }
     if (lookAt) { ctl.target.lerp(lookAt, Math.min(1, dt * 4)); if (ctl.target.distanceTo(lookAt) < 0.02) lookAt = null; }
-    ctl.update(); fill.position.copy(cam.position); renderer.render(scene, cam); api.onFrame && api.onFrame();
+    ctl.update(); moveCam(dt, Math.min(0.3, gap / 1000)); fill.position.copy(cam.position); renderer.render(scene, cam); api.onFrame && api.onFrame();
   }
   document.addEventListener('visibilitychange', () => { last = fpsT = performance.now(); frames = slow = 0; });
 
   /* 點選 */
-  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null;
-  canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; busyUntil = performance.now() + 4000; });
-  canvas.addEventListener('pointermove', () => { busyUntil = performance.now() + 2000; }); canvas.addEventListener('wheel', () => { busyUntil = performance.now() + 2000; }, { passive: true });
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null, drag = null;
+  canvas.addEventListener('pointerdown', e => { if (!e.isPrimary) return; down = [e.clientX, e.clientY]; busyUntil = performance.now() + 4000; if (me.on) { drag = [e.clientX, e.clientY]; try { canvas.setPointerCapture(e.pointerId); } catch {} } });
+  canvas.addEventListener('pointermove', e => {
+    busyUntil = performance.now() + 2000; if (!me.on || !drag || !down || !e.isPrimary) return;
+    if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 9) me.turn = false;
+    if (!me.turn) { const k = cam.fov * Math.PI / 180 / Math.max(200, H0 - inset.bottom) * 1.25; me.yaw += (e.clientX - drag[0]) * k; me.pitch = Math.max(-1.1, Math.min(0.7, me.pitch + (e.clientY - drag[1]) * k)); }
+    drag = [e.clientX, e.clientY];
+  });
+  for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => { if (e.isPrimary) drag = null; });
+  const KEYS = /^(Arrow(Up|Down|Left|Right)|Key[WASD])$/;
+  addEventListener('keydown', e => { if (!me.on || !KEYS.test(e.code) || e.metaKey || e.ctrlKey || e.altKey || !(document.activeElement === document.body || document.activeElement === canvas)) return; e.preventDefault(); keys.add(e.code); });
+  addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear()); canvas.addEventListener('wheel', () => { busyUntil = performance.now() + 2000; }, { passive: true });
   canvas.addEventListener('pointerup', e => {
-    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 9) return;
+    if (!e.isPrimary || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 9 || (me.on ? me.k < 0.7 : me.k > 0.3)) return;
     const b = canvas.getBoundingClientRect(); ptr.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2); ray.setFromCamera(ptr, cam);
-    const h = ray.intersectObjects([F, ...plants.values()], true)[0]; if (!h) return;
+    const h = ray.intersectObjects([F, ...plants.values()], true)[0];
+    if (!h) { if (me.on && ray.ray.direction.y < -0.02) { const t = (FLOOR - ray.ray.origin.y) / ray.ray.direction.y; onWalk && onWalk(); walkTo(ray.ray.origin.x + ray.ray.direction.x * t, ray.ray.origin.z + ray.ray.direction.z * t); } return; }
     let o = h.object; while (o && o !== F && !o.userData.id) o = o.parent;
-    if (o === F) onFarmer && onFarmer(); else if (o) onPick(o.userData.id);
+    if (o === F) onFarmer && onFarmer(); else if (o) { const id = o.userData.id; if (me.on) visit(id, () => onPick(id)); else onPick(id); }
   });
 
   const api = {
@@ -140,8 +197,13 @@ export function createGarden(canvas, { onPick, onFarmer }) {
       rainL.visible = rain > 0;
     },
     act(id, type, cb) { goPlant(id, type, () => { const g = plants.get(id); if (g) g.userData.pop = 1; cb && cb(); }); },
-    look(id) { const g = plants.get(id); if (g) lookAt = new THREE.Vector3(g.position.x * 0.45, 0.4, g.position.z * 0.45); else lookAt = new THREE.Vector3(0, 0.4, 0.25); },
-    head() { V.set(F.position.x, F.position.y + 1.85 * FARMER_SCALE, F.position.z).project(cam); return { x: (V.x + 1) / 2 * W0, y: (1 - V.y) / 2 * H0 }; },
+    /** true 走進花園，false 回到俯瞰 */
+    walk(on) {
+      if (on === me.on) return; me.on = on; ctl.enabled = !on; keys.clear(); drag = down = null; me.path = []; me.face = me.done = null;
+      if (on) { [me.x, me.z] = push(2.95, 3.2); me.yaw = aim(-0.4, MID); me.pitch = -0.2; }
+    },
+    look(id) { if (me.on) { if (id && !me.path.length) visit(id); return; } const g = plants.get(id); if (g) lookAt = new THREE.Vector3(g.position.x * 0.45, 0.4, g.position.z * 0.45); else lookAt = new THREE.Vector3(0, 0.4, 0.25); },
+    head() { V.set(F.position.x, F.position.y + 1.85 * FARMER_SCALE, F.position.z).project(cam); return { off: V.z > 1 || !F.visible, x: (V.x + 1) / 2 * W0, y: (1 - V.y) / 2 * H0 }; },
     stats() { return { fps, tier, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, ratio: renderer.getPixelRatio() }; }
   };
   requestAnimationFrame(frame);

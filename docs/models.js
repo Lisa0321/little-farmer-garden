@@ -155,3 +155,23 @@ export function island() {
   for (let i = 0; i < 26; i++) { const a = i / 26 * TAU + R() * 0.2, s = squircle(5.75, 3.4)(a), x = cos(a) * s, z = sin(a) * s + 0.25; for (let j = 0; j < 4; j++) leaf(B, x, 0, z, j * 1.57 + i, 0.35 + R() * 0.3, 0.3, 0.06, G.deep[j % 3], 0.4, PETAL); }
   return B.mesh();
 }
+
+/** 走進花園時才出現的周圍：往遠方淡出的草地、白色矮籬笆、樹與灌木 */
+export function outside() {
+  const g = new T.Group(), R = rng('outside'), ground = new T.RingGeometry(0.01, 40, 48, 8), P = ground.attributes.position, col = [], c = new T.Color('#8fa870');
+  for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getX(i), P.getY(i)); col.push(c.r, c.g, c.b, max(0, min(1, (36 - r) / 22))); }
+  ground.setAttribute('color', new T.Float32BufferAttribute(col, 4));
+  const lawn = new T.Mesh(ground, new T.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false })); lawn.rotation.x = -PI / 2; lawn.position.y = -0.1; g.add(lawn);
+  const B = new Clay(0.012), E = 6.7, picket = new T.CapsuleGeometry(0.085, 0.72, 2, 6), rail = rbox(E * 2, 0.09, 0.06, 0.03);
+  for (let s = 0; s < 4; s++) {
+    const a = s * PI / 2, at = (u, y, o = 0) => [cos(a) * u + sin(a) * (E + o), y, -sin(a) * u + cos(a) * (E + o) + MID];
+    for (let i = 0; i < 24; i++) B.add(picket, i % 3 ? '#f6eee0' : '#eee2cf', at(-E + (i + 0.5) * E / 12, 0.42 + R() * 0.03), [1, 1, 0.5], [0, a, 0]);
+    for (const y of [0.3, 0.62]) B.add(rail, '#e9dcc7', at(0, y, -0.06), 1, [0, a, 0]);
+  }
+  for (let i = 0; i < 30; i++) {
+    const a = i / 30 * TAU + R() * 0.12, tree = i % 3 === 0, r = (tree ? 13 : 10.6) + R() * 2.4, x = cos(a) * r, z = sin(a) * r, k = tree ? 1.5 + R() * 0.7 : 0.75 + R() * 0.4, green = G.sage.concat(G.leaf);
+    if (tree) B.add(turn([[0, 0], [0.2, 0], [0.13, 0.7], [0.1, 1.5]], 8), '#8a5c3c', [x, -0.1, z], k);
+    for (const [p, h, q, s] of [[0, 0, 0, 0.9], [0.6, -0.25, 0.2, 0.62], [-0.55, -0.2, 0.3, 0.66], [0.1, -0.3, -0.55, 0.6]]) B.add(CHUNK, green[Math.floor(R() * green.length)], [x + p * k, (tree ? 1.95 : 0.5) * k + h * k, z + q * k], s * k);
+  }
+  const m = B.mesh(); m.castShadow = m.receiveShadow = false; g.add(m); g.userData = { lawn, trees: m }; return g;
+}
