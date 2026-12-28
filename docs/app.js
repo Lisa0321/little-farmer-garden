@@ -82,6 +82,14 @@ const BTN = { water: [['water', '澆好了'], ['stillwet', '土還濕，先不�
 const taskCard = t => `<article class="task"><div class="top"><span class="ico ${t.type}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t.type]}</svg></span><div><h2>${esc(t.plant)}：${esc(t.title)}${t.urgency > 2 ? ' <span class="now">優先</span>' : ''}</h2><p>${esc(t.why)}</p><p class="how">${esc(t.how)}</p></div></div><div class="row">${BTN[t.type].map(([k, n], i) => `<button type="button" class="btn ${i ? 'alt' : ''}" data-do="${k}" data-id="${t.plantId}">${n}</button>`).join('')}</div></article>`;
 const nice = k => { const d = Care.days(new Date(), k + 'T00:00'); return d <= 0 ? '今天' : d === 1 ? '明天' : d === 2 ? '後天' : `${+k.slice(5, 7)}/${+k.slice(8, 10)}（${d} 天後）`; };
 const opt = (o, v) => Object.entries(o).map(([k, n]) => `<option value="${esc(k)}" ${String(v) === k ? 'selected' : ''}>${esc(n.name || n)}</option>`).join('');
+/* 澆水防呆：只有小農夫判斷該澆水時，才會出現澆水按鈕、也才記得下來 */
+const needsWater = id => !!info[id]?.tasks.some(t => t.type === 'water');
+function dryNote(id) {
+  const today = Care.key(new Date()), L = logs().filter(l => l.plantId === id && l.at.slice(0, 10) === today), due = info[id].moisture.due;
+  if (L.some(l => l.type === 'water')) return '今天澆過水了。';
+  if (L.some(l => l.type === 'stillwet')) return '今天檢查過，土還濕，先不用澆。';
+  return due <= today ? '今天會淋到雨，先不用澆。' : '現在不用澆水。';
+}
 const VIEWS = {
   today() {
     const P = plants();
@@ -99,10 +107,10 @@ const VIEWS = {
     const sun = p.place.kind === 'balcony' || p.place.kind === 'window' ? '朝' + Care.FACES[p.place.face] : '', shade = p.place.blocked ? `<p class="muted">已扣掉對面遮擋：太陽低於 ${+(p.place.blockAlt ?? 35)} 度不算${p.place.blockAlt == null ? '（假設值）' : ''}</p>` : '';
     return `<div class="head"><div><h1>${esc(p.name)}</h1><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p></div><button class="link" data-go="plants">返回</button></div>
 ${a.tasks.map(taskCard).join('')}
-<div class="meter"><div><span>盆土水分（估計）</span><span>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%，下次澆水 ' + nice(m.due)}</span></div><u><i style="width:${m.unknown ? 0 : m.level * 100}%;--c:#3b9fdc"></i></u></div>
+<div class="meter"><div><span>盆土水分（估計）</span><span>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%，下次澆水 ' + nice(m.due)}</span></div><u><i style="width:${m.unknown ? 0 : m.level * 100}%;--c:#3b9fdc"></i></u>${needsWater(id) ? '' : `<p class="muted" style="margin-top:6px">${dryNote(id)}</p>`}</div>
 <div class="meter"><div><span>晴天直射日照</span><span>${a.hours} 小時，需要 ${s.sun[0]}–${s.sun[1]}</span></div><u><b style="left:${s.sun[0] / top * 100}%;width:${(s.sun[1] - s.sun[0]) / top * 100}%"></b><i style="width:${a.hours / top * 100}%;--c:#ffc93cbb"></i></u>${shade}</div>
 <div class="meter"><div><span>今天戶外濕度</span><span>${a.humidity == null ? '沒有資料' : Math.round(a.humidity) + '%'}，喜歡 ${s.hum[0]}–${s.hum[1]}%</span></div><u><b style="left:${s.hum[0]}%;width:${s.hum[1] - s.hum[0]}%"></b><i style="width:${a.humidity || 0}%;--c:#7cc4cbbb"></i></u></div>
-<div class="row"><button class="btn" data-do="water" data-id="${id}">我澆水了</button><button class="btn alt" data-do="photo" data-id="${id}">拍照</button><button class="btn alt" data-do="check" data-id="${id}">健康檢查</button><button class="btn alt" data-do="fertilize" data-id="${id}">我施肥了</button></div>
+<div class="row"><button class="btn alt" data-do="photo" data-id="${id}">拍照</button><button class="btn alt" data-do="check" data-id="${id}">健康檢查</button><button class="btn alt" data-do="fertilize" data-id="${id}">我施肥了</button></div>
 <section class="block"><h2>怎麼照顧</h2><p>${esc(s.tip)}</p><ul class="log" style="margin-top:9px"><li><time>土壤</time><span>${esc(s.soil)}</span></li><li><time>適合溫度</time><span>${s.temp[0]}–${s.temp[1]}°C</span></li><li><time>施肥</time><span>${s.fertM.join('、')} 月，每 ${s.fert} 天一次</span></li><li><time>換盆</time><span>${s.repot ? `約每 ${s.repot} 個月，適合 ${s.repotM.join('、')} 月` : '一年生，通常不用換盆'}</span></li></ul></section>
 <section class="block"><h2>生長照片</h2>${ph.length ? `<div class="photos">${ph.map(l => `<figure><img alt="${esc(p.name)} ${l.at.slice(0, 10)}" data-photo="${esc(l.photoId)}" data-drive="${esc(l.driveId || '')}">${l.at.slice(5, 10).replace('-', '/')}${l.health ? `・健康 ${+l.health}/5` : ''}</figure>`).join('')}</div>` : '<p class="muted">還沒有照片。固定角度拍，最容易看出變化。</p>'}</section>
 <section class="block"><h2>紀錄</h2><ul class="log">${L.slice(0, 40).map(l => `<li><time>${l.at.slice(5, 10).replace('-', '/')} ${l.at.slice(11)}</time><span>${esc(LOGNAME[l.type] || l.type)}${l.text ? '：' + esc(l.text) : ''}</span></li>`).join('') || '<li><time>還沒有</time><span>完成任務後會出現在這裡</span></li>'}</ul></section>
@@ -173,7 +181,9 @@ function toast(text, back) { const t = $('#toast'); t.replaceChildren(document.c
 /* ---- 動作 ---- */
 const PRAISE = { water: '咕嚕咕嚕，謝謝你！', stillwet: '記住了，它喝得比我想的慢，我晚點再提醒。', toodry: '辛苦了，下次我會早一點提醒。', fertilize: '吃飽飽，會長得更好！', repot: '新家好寬敞！先讓它休息一週。', move: '新位置很適合它。', keep: '好，先觀察看看。', skipfert: '好，下次再施。', skiprepot: '好，兩個月後再看。' };
 function report(id, act) {
-  const p = get(id); if (!p) return; const old = p.adj || 1, type = act === 'toodry' ? 'water' : act, lid = log(id, type, act === 'toodry' ? { text: '乾過頭了' } : {});
+  const p = get(id); if (!p) return;
+  if (/^(water|toodry|stillwet)$/.test(act)) { compute(); if (!needsWater(id)) { const why = dryNote(id); refresh(); return toast(`${p.name}：${why}這次沒有重複記錄`); } }
+  const old = p.adj || 1, type = act === 'toodry' ? 'water' : act, lid = log(id, type, act === 'toodry' ? { text: '乾過頭了' } : {});
   const adj = act === 'stillwet' ? old * 0.88 : act === 'toodry' ? old * 1.12 : old; if (adj !== old) save({ ...p, adj: Math.max(0.3, Math.min(2.5, adj)) });
   refresh(); toast(`${p.name}：${LOGNAME[type]}，已記下`, () => { put('log', lid, {}, true); if (adj !== old) save({ ...get(id), adj: old }); refresh(); });
   say(PRAISE[act], 6000); if (garden && !/^(stillwet|keep|skip)/.test(act)) { sheet(''); garden.act(id, type); }
