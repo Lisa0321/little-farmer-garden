@@ -214,10 +214,10 @@ var Care = (function () {
     var base = rp !== null ? rp : age, skip = since(['skiprepot']), need = sp.repot * 30 * (p.pot === 'S' ? 0.7 : 1);
     if (sp.repot && p.pot !== 'G' && sp.repotM.indexOf(mon) >= 0 && base >= need && (skip === null || skip > 60) && !weak)
       T.push(task(p, 'repot', 1, '可以換盆了', '在這個盆子約 ' + Math.round(base / 30) + ' 個月，現在是適合換盆的季節', '看盆底有沒有竄根。換大一號（直徑多 3 公分）就好，用土：' + sp.soil + '。換完放陰涼處一週。'));
-    // 拍照
+    // 健康檢查
     var ph = since(['photo', 'check']);
-    if (weak && ph >= 5) T.push(task(p, 'photo', 1, '回診：拍張照看看恢復得如何', '上次檢查健康 ' + p.health + '/5，已經過 ' + ph + ' 天', '和上次同角度拍，重點看有沒有長新葉。'));
-    else if ((ph === null && age >= 3) || ph >= 14) T.push(task(p, 'photo', 0, '拍張照給小農夫看', ph === null ? '還沒有生長紀錄' : '距上次紀錄 ' + ph + ' 天', '固定角度、白天自然光，拍整株加一張有狀況的葉子。'));
+    if (weak && ph >= 5) T.push(task(p, 'check', 1, '回診：看看恢復得如何', '上次檢查健康 ' + p.health + '/5，已經過 ' + ph + ' 天', '重點看有沒有長新葉，再做一次健康檢查。'));
+    else if ((ph === null && age >= 3) || ph >= 14) T.push(task(p, 'check', 0, '做一次健康檢查', ph === null ? '還沒有檢查紀錄' : '距上次檢查 ' + ph + ' 天', '看看葉子正反面和土面，有出現的狀況勾起來就好。'));
     return { tasks: T, moisture: m, hours: hours, profile: sp, age: age, humidity: todayW.hum, tomorrow: tomorrow };
   }
   function allTasks(plants, logs, w, today, loc) {

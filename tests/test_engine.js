@@ -20,6 +20,9 @@ var today = new Date('2026-12-22T09:00'), types = function (p, l, w) { return Ca
 var recent = [L('water', '2026-12-22T08:00'), L('photo', '2026-12-20T08:00')];
 ok('剛澆完不提醒澆水', types(P({}), recent).indexOf('water') < 0, types(P({}), recent) || '無任務');
 ok('冬天萬壽菊不施肥', types(P({}), recent).indexOf('fertilize') < 0);
+ok('提醒改成健康檢查，不再叫人拍照', types(P({}), [L('water', '2026-12-22T08:00')]).indexOf('check') >= 0 && types(P({}), [L('water', '2026-12-22T08:00')]).indexOf('photo') < 0);
+var may = new Date('2026-05-10T09:00'), feed = function (l) { return Care.analyse(P({}), l, null, may, loc).tasks.some(function (t) { return t.type === 'fertilize'; }); };
+ok('生長季會提醒施肥，施過就不再提醒', feed([]) && !feed([L('fertilize', '2026-05-10T08:00')]) && !feed([L('skipfert', '2026-05-10T08:00')]));
 ok('回報還濕後當天不再提醒', types(P({}), [L('water', '2026-12-01T08:00'), L('stillwet', '2026-12-22T08:00'), L('photo', '2026-12-20T08:00')]).indexOf('water') < 0);
 ok('兩週沒澆會提醒', types(P({}), [L('water', '2026-12-05T08:00')]).indexOf('water') >= 0);
 var days = {}; days['2026-12-24'] = { min: 8, max: 14, rain: 0 }; ok('寒流提醒移入室內', types(P({}), recent, { days: days }).indexOf('move') >= 0);

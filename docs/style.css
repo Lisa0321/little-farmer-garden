@@ -36,7 +36,7 @@ canvas:focus:not(:focus-visible){outline:0}
 .task{padding:14px 0;border-top:1px solid var(--line)}.task:first-of-type{border-top:0;padding-top:2px}
 .task .top{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:start}.task p{font-size:15px;color:var(--soft)}.task .how{color:var(--ink);margin-top:5px}
 .ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff}.ico svg{width:25px;height:25px;fill:currentColor}
-.ico.water{background:#1f86c9}.ico.fertilize{background:#8a5a34}.ico.repot{background:#c9562b}.ico.move{background:#b87a00}.ico.photo{background:#cf4866}
+.ico.water{background:#1f86c9}.ico.fertilize{background:#8a5a34}.ico.repot{background:#c9562b}.ico.move{background:#b87a00}.ico.check{background:#cf4866}
 .now{color:var(--tomato)}
 .list button{display:grid;grid-template-columns:46px 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;padding:11px 0;border-top:1px solid var(--line);min-height:68px}
 .dot{width:46px;height:46px;border-radius:16px;background:var(--mist);display:grid;place-items:center}.dot i{width:22px;height:22px;border-radius:50% 50% 50% 8px;background:var(--c)}

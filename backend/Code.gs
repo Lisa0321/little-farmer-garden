@@ -1,11 +1,10 @@
 // 由 build.sh 產生，請修改 docs/engine.js 與 backend/server.js
 /* ===== 小農夫花園：雲端（Google Apps Script） =====
-   保管花園資料、每天檢查一次植物、用 LINE 推播、幫忙看照片。
+   保管花園資料、每天檢查一次植物、用 LINE 推播。
    指令碼屬性：
      LINE_CHANNEL_ACCESS_TOKEN、LINE_USER_ID  和「每日行程提醒小助手」用同一組
-     ANTHROPIC_API_KEY                        選填，開啟照片分析
      GARDEN_KEY、SHEET_ID、FOLDER_ID           執行 setup 後自動產生，不用填 */
-var MORNING_HOUR = 8, EVENING_HOUR = 18, MODEL = 'claude-opus-5-6';
+var MORNING_HOUR = 8, EVENING_HOUR = 18;
 
 /** 只需要執行一次：建立試算表、照片資料夾、花園密碼與排程 */
 function setup() {
@@ -29,7 +28,7 @@ function doPost(e) {
   try {
     var b = JSON.parse(e.postData.contents), key = prop('GARDEN_KEY');
     if (!key || b.key !== key) throw new Error('花園密碼不對');
-    var f = { sync: actSync, upload: actUpload, photo: actPhoto, diagnose: actDiagnose, profile: actProfile, testpush: function () { push('🌱 小農夫報到！推播設定成功。'); return {}; } }[b.action];
+    var f = { sync: actSync, upload: actUpload, photo: actPhoto, testpush: function () { push('🌱 小農夫報到！推播設定成功。'); return {}; } }[b.action];
     if (!f) throw new Error('不支援的動作');
     out = f(b); out.ok = true;
   } catch (err) { console.error(err); out = { ok: false, error: String(err.message || err) }; }
@@ -57,7 +56,7 @@ function actSync(b) {
     });
     var all = order.map(function (id) { return map[id]; });
     if (changed) s.getRange(2, 1, all.length, 6).setNumberFormat('@').setValues(all.map(function (r) { return [r.id, r.kind, String(r.updatedAt), String(r.deleted), summary(r), JSON.stringify(r.data)]; }));
-    return { records: all, ai: !!prop('ANTHROPIC_API_KEY') };
+    return { records: all };
   } finally { lock.releaseLock(); }
 }
 function actUpload(b) {
@@ -91,7 +90,7 @@ function buildReport(evening) {
   var d = w && w.days[Care.key(now)], L = [evening ? '🌙 小農夫提醒：這幾件事還沒回報' : '🌱 早安！小農夫巡完花園了'];
   if (!evening && d) L.push(loc.name + ' ' + Math.round(d.min) + '–' + Math.round(d.max) + '°C，濕度 ' + Math.round(d.hum) + '%' + (d.rain >= 1 ? '，會下雨' : ''));
   if (!w) L.push('（今天抓不到天氣，用平均值估算）');
-  var E = { water: '💧', fertilize: '🌾', repot: '🪴', move: '☀️', photo: '📷' };
+  var E = { water: '💧', fertilize: '🌾', repot: '🪴', move: '☀️', check: '🔍' };
   tasks.slice(0, 8).forEach(function (t) { L.push('', E[t.type] + ' ' + t.plant + '：' + t.title, evening ? t.how : t.why + '\n' + t.how); });
   if (tasks.length > 8) L.push('', '還有 ' + (tasks.length - 8) + ' 件，打開花園看。');
   L.push('', '做完回報給我 👉 ' + (S['s-app'] || '打開小農夫花園'));
@@ -102,36 +101,6 @@ function push(text) {
   if (!token || !to) throw new Error('還沒填 LINE 的指令碼屬性');
   var r = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify({ to: to, messages: [{ type: 'text', text: text.slice(0, 4900) }] }), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('LINE 傳送失敗 ' + r.getResponseCode());
-}
-
-/* ---- Claude ---- */
-function claude(content, schema) {
-  var key = prop('ANTHROPIC_API_KEY'); if (!key) throw new Error('還沒開啟照片分析');
-  var r = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
-    payload: JSON.stringify({ model: MODEL, max_tokens: 16000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema', schema: schema } }, messages: [{ role: 'user', content: content }] })
-  });
-  var j = JSON.parse(r.getContentText());
-  if (r.getResponseCode() !== 200) throw new Error('Claude 錯誤 ' + r.getResponseCode() + '：' + ((j.error && j.error.message) || ''));
-  if (j.stop_reason !== 'end_turn') throw new Error('這次沒有得到完整的分析，請再試一次');
-  return JSON.parse(j.content.filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(''));
-}
-function obj(props) { return { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false }; }
-function clamp(n, a, b) { n = Number(n); return isNaN(n) ? a : Math.max(a, Math.min(b, n)); }
-function actDiagnose(b) {
-  var x = claude([
-    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b.image } },
-    { type: 'text', text: '你是熟悉台灣氣候的園藝師，正在幫種植新手看植物照片。以下是這株植物的紀錄：\n' + JSON.stringify(b.context) + '\n\n請用繁體中文、白話、溫和的語氣回答。\nhealth：1（快不行）到 5（很健康）的整數。\nseen：一到兩句，只描述照片裡真的看得到的狀況；照片看不清楚或不是植物就直說。\nadvice：1 到 4 條具體做法，最重要的放前面。不確定的原因要說不確定，並告訴對方怎麼檢查。\nwater_factor：對目前澆水頻率的調整，1 是不變，0.75 是少澆，1.25 是多澆；證據不足就給 1。' }
-  ], obj({ health: { type: 'integer' }, seen: { type: 'string' }, advice: { type: 'array', items: { type: 'string' } }, water_factor: { type: 'number' } }));
-  return { result: { health: Math.round(clamp(x.health, 1, 5)), seen: x.seen, advice: x.advice.slice(0, 5), adj: clamp(x.water_factor, 0.7, 1.35) } };
-}
-function actProfile(b) {
-  var N = { type: 'number' }, I = { type: 'array', items: { type: 'integer' } }, T = { type: 'string' };
-  var x = claude([{ type: 'text', text: '請提供「' + String(b.name).slice(0, 30) + '」在台灣盆栽種植的照護資料，繁體中文。\nsun：每天需要的直射日照時數下限與上限。hum：適合濕度百分比。temp：適合溫度攝氏。\nkc：相對用水量，0.25（仙人掌）到 1.2（繡球花），一般觀葉 0.8。\nmad：澆水前土可以乾到的比例，0.35（要一直濕）到 0.97（完全乾透）。\nfert：生長季施肥間隔天數；fertM：施肥月份。repot：換盆間隔月數，一年生填 0；repotM：適合換盆的月份。\nsoil：土壤配方一句話。tip：新手最容易犯的錯一句話。color：花、果或葉的代表色，六位十六進位、不含井號。\nform 選外型最像的一種。' }],
-    obj({ form: { type: 'string', enum: ['flower', 'herb', 'leafy', 'fern', 'sword', 'succulent', 'cactus', 'vine', 'shrub', 'fruit', 'orchid'] }, color: T, sun_min: N, sun_max: N, hum_min: N, hum_max: N, temp_min: N, temp_max: N, kc: N, mad: N, fert: N, fertM: I, repot: N, repotM: I, soil: T, tip: T }));
-  var months = function (a) { a = a.filter(function (m) { return m >= 1 && m <= 12; }); return a.length ? a : [3, 4, 5, 9, 10]; }, pair = function (a, b, lo, hi) { a = clamp(a, lo, hi); b = clamp(b, lo, hi); return [Math.min(a, b), Math.max(a, b)]; };
-  return { profile: { name: b.name, alias: [], form: x.form, color: /^[0-9a-f]{6}$/i.test(x.color) ? x.color : '7cc460', sun: pair(x.sun_min, x.sun_max, 0, 12), hum: pair(x.hum_min, x.hum_max, 10, 100), temp: pair(x.temp_min, x.temp_max, -5, 42), kc: clamp(x.kc, 0.2, 1.3), mad: clamp(x.mad, 0.3, 0.97), fert: clamp(x.fert, 7, 120), fertM: months(x.fertM), repot: clamp(x.repot, 0, 48), repotM: months(x.repotM), soil: x.soil, tip: x.tip } };
 }
 /* 照護引擎：網頁與 Google Apps Script 共用同一份，不依賴任何外部套件。
    土壤水分用「水桶模型」：每天依蒸發量（ET0）扣水，澆水或下雨補水，低於門檻就提醒。 */
@@ -349,10 +318,10 @@ var Care = (function () {
     var base = rp !== null ? rp : age, skip = since(['skiprepot']), need = sp.repot * 30 * (p.pot === 'S' ? 0.7 : 1);
     if (sp.repot && p.pot !== 'G' && sp.repotM.indexOf(mon) >= 0 && base >= need && (skip === null || skip > 60) && !weak)
       T.push(task(p, 'repot', 1, '可以換盆了', '在這個盆子約 ' + Math.round(base / 30) + ' 個月，現在是適合換盆的季節', '看盆底有沒有竄根。換大一號（直徑多 3 公分）就好，用土：' + sp.soil + '。換完放陰涼處一週。'));
-    // 拍照
+    // 健康檢查
     var ph = since(['photo', 'check']);
-    if (weak && ph >= 5) T.push(task(p, 'photo', 1, '回診：拍張照看看恢復得如何', '上次檢查健康 ' + p.health + '/5，已經過 ' + ph + ' 天', '和上次同角度拍，重點看有沒有長新葉。'));
-    else if ((ph === null && age >= 3) || ph >= 14) T.push(task(p, 'photo', 0, '拍張照給小農夫看', ph === null ? '還沒有生長紀錄' : '距上次紀錄 ' + ph + ' 天', '固定角度、白天自然光，拍整株加一張有狀況的葉子。'));
+    if (weak && ph >= 5) T.push(task(p, 'check', 1, '回診：看看恢復得如何', '上次檢查健康 ' + p.health + '/5，已經過 ' + ph + ' 天', '重點看有沒有長新葉，再做一次健康檢查。'));
+    else if ((ph === null && age >= 3) || ph >= 14) T.push(task(p, 'check', 0, '做一次健康檢查', ph === null ? '還沒有檢查紀錄' : '距上次檢查 ' + ph + ' 天', '看看葉子正反面和土面，有出現的狀況勾起來就好。'));
     return { tasks: T, moisture: m, hours: hours, profile: sp, age: age, humidity: todayW.hum, tomorrow: tomorrow };
   }
   function allTasks(plants, logs, w, today, loc) {

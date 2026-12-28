@@ -11,7 +11,7 @@ const ICONS = {
   fertilize: ['#8a5a34', c => { c.beginPath(); c.ellipse(46, 52, 20, 11, 0.6, 0, 7); c.ellipse(84, 44, 20, 11, -0.6, 0, 7); c.fill(); c.fillRect(60, 50, 8, 46); }],
   repot: ['#dc6b3f', c => { c.beginPath(); c.moveTo(34, 50); c.lineTo(94, 50); c.lineTo(84, 98); c.lineTo(44, 98); c.fill(); c.fillRect(28, 34, 72, 16); }],
   move: ['#f0a818', c => { c.beginPath(); c.arc(64, 64, 19, 0, 7); c.fill(); for (let i = 0; i < 8; i++) { const a = i * 0.785; c.beginPath(); c.lineWidth = 8; c.lineCap = 'round'; c.strokeStyle = '#fff'; c.moveTo(64 + Math.cos(a) * 29, 64 + Math.sin(a) * 29); c.lineTo(64 + Math.cos(a) * 38, 64 + Math.sin(a) * 38); c.stroke(); } }],
-  photo: ['#e8607c', c => { c.fillRect(30, 46, 68, 46); c.fillRect(50, 36, 28, 14); c.fillStyle = '#e8607c'; c.beginPath(); c.arc(64, 69, 15, 0, 7); c.fill(); }]
+  check: ['#e8607c', c => { c.beginPath(); c.moveTo(64, 98); c.bezierCurveTo(20, 70, 24, 34, 46, 34); c.bezierCurveTo(56, 34, 62, 40, 64, 48); c.bezierCurveTo(66, 40, 72, 34, 82, 34); c.bezierCurveTo(104, 34, 108, 70, 64, 98); c.fill(); }]
 };
 const iconMat = {};
 for (const k in ICONS) {
@@ -133,7 +133,7 @@ export function createGarden(canvas, { onPick, onFarmer, onWalk }) {
     if (!walking && !acting && q.length === 0 && restUntil - now > 300) u.armL.rotation.z = -2.5 + Math.sin(now / 130) * 0.25;
   }
   let sprayT = 0;
-  function spray(a) { sprayT++; if (sprayT % 3) return; const f = fxs.find(f => f.t > 0.8), g = plants.get(a.id); if (!f || !g) return; const w = a.act === 'water'; f.t = 0; f.up = !w; f.x = g.position.x + (Math.random() - 0.5) * 0.5; f.z = g.position.z + (Math.random() - 0.5) * 0.4 + (w ? 0.1 : 0); f.y = g.position.y + (w ? 1.35 : 0.6); fx.material.color.set({ water: '#58bff0', fertilize: '#ffd84d', repot: '#d98a55', photo: '#ff9fb4', move: '#ffd84d' }[a.act] || '#ffd84d'); }
+  function spray(a) { sprayT++; if (sprayT % 3) return; const f = fxs.find(f => f.t > 0.8), g = plants.get(a.id); if (!f || !g) return; const w = a.act === 'water'; f.t = 0; f.up = !w; f.x = g.position.x + (Math.random() - 0.5) * 0.5; f.z = g.position.z + (Math.random() - 0.5) * 0.4 + (w ? 0.1 : 0); f.y = g.position.y + (w ? 1.35 : 0.6); fx.material.color.set({ water: '#58bff0', fertilize: '#ffd84d', repot: '#d98a55', check: '#ff9fb4', move: '#ffd84d' }[a.act] || '#ffd84d'); }
   function updateFx(dt) { let any = false; fxs.forEach((f, i) => { f.t += dt; const on = f.t < 0.8; any = any || on; O.position.set(f.x || 0, on ? f.y + (f.up ? f.t * 1.1 : -f.t * f.t * 1.5) : -50, f.z || 0); O.scale.setScalar(on ? 0.045 * (1 - f.t * 0.6) : 0.001); O.updateMatrix(); fx.setMatrixAt(i, O.matrix); }); fx.visible = any; if (any) fx.instanceMatrix.needsUpdate = true; }
 
   /* 主迴圈：平常 30fps，操作或工作時 60fps */
