@@ -1,22 +1,24 @@
-// 花園的黏土模型：木平台、陶磚地、白木餐桌、植物與小農夫。每組零件合併成單一模型，減少繪圖次數。
+// 花園的黏土模型：木平台、石板地、白木餐桌、植物與小農夫。每組零件合併成單一模型，減少繪圖次數。
 import * as T from 'three';
 const { PI, sin, cos, abs, max, min } = Math, TAU = PI * 2;
 export const rng = str => { let h = 7; for (const c of String(str)) h = (h * 31 + c.charCodeAt(0)) | 0; return () => ((h = Math.imul(h ^ (h >>> 15), 2246822519) + 1013904223 | 0) >>> 0) / 4294967296; };
 
-/* ---- 配置：後半木平台 10 盆、前半陶磚地 10 盆 ---- */
-export const DECK = { y: 0.36, x: 4.5, z0: -4.55, z1: -0.62 };
-/** 小農夫走的路：deck 平台中央、cross 平台前、left／right 餐桌兩側 */
-export const LANES = { deck: { z: -2.55 }, cross: { z: 0 }, left: { x: -3.3 }, right: { x: 3.08 } }, GAPS = [-2.48, -0.83, 0.83, 2.48];
-const deck = (x, z, lane) => ({ x, z, y: DECK.y, stand: [x + 0.82, z + 0.46], lane }), yard = (x, z, sx, sz, lane) => ({ x, z, y: 0.1, stand: [sx, sz], lane });
-export const SPOTS = [
-  ...[0, -1.65, 1.65, -3.3, 3.3].map(x => deck(x, -1.5, 'cross')),
-  yard(3.95, 2.4, 3.12, 2.75, 'right'), yard(-2.5, 2.4, -3.3, 2.75, 'left'),
-  ...[0, -1.65, 1.65, -3.3, 3.3].map(x => deck(x, -3.7, 'deck')),
-  yard(3.95, 0.85, 3.12, 1.2, 'right'), yard(-2.5, 0.85, -3.3, 1.2, 'left'), yard(-4.15, 1.6, -3.3, 1.95, 'left'),
-  yard(3.95, 3.95, 3.12, 4.3, 'right'), yard(-2.5, 3.95, -3.3, 4.3, 'left'), yard(-4.15, 3.2, -3.3, 3.55, 'left'), yard(0.3, 4.75, -0.55, 4.95, 'left'), yard(1.95, 4.7, 2.75, 4.95, 'right')
-];
-export const HOME = { x: -1.3, z: 4.75, lane: 'left' };
-export const floorY = (x, z) => z < DECK.z1 && abs(x) < DECK.x ? DECK.y : abs(x) < 0.8 && z < -0.24 ? 0.18 : 0.1;
+/* ---- 配置：正方形木平台在正中央，四周石板地圍一圈 20 盆，小農夫走中間那圈 ---- */
+export const MID = 0.25, DECK = { y: 0.36, half: 2 }, FLOOR = 0.1;
+const RING = 4.15, STEP = 1.66, WALK = 2.85;
+/** 方形迴圈：t 從 0 到 4，0 是左後角，順時針繞一圈；r 是半邊長 */
+const around = (t, r) => { t = ((t % 4) + 4) % 4; const e = Math.floor(t), d = (t - e) * 2 * r - r; return [[d, -r], [r, d], [-d, r], [-r, -d]][e]; };
+/** 小農夫走道：最靠近 (x,z) 的 t，以及 t 對應的座標 */
+export const laneAt = t => { const [x, z] = around(t, WALK); return [x, z + MID]; };
+export const laneOf = (x, z) => { z -= MID; const u = v => (max(-WALK, min(WALK, v)) + WALK) / (2 * WALK); return abs(z) >= abs(x) ? (z < 0 ? u(x) : 2 + u(-x)) : (x > 0 ? 1 + u(z) : (3 + u(-z)) % 4); };
+/** 先隔一格放一盆，盆栽少的時候也平均圍著平台 */
+export const SPOTS = [...Array(10).keys()].map(i => i * 2).concat([...Array(10).keys()].map(i => i * 2 + 1)).map(i => {
+  const R = rng('spot' + i), [x, z] = around(i / 5, RING), corner = i % 5 === 0, c = v => max(-WALK - 0.25, min(WALK + 0.25, v));
+  // 站在盆栽旁邊的空隙，不擋住植物
+  const n = around(i / 5 + 0.1, RING), stand = corner ? [c(x), c(z)] : [c(n[0]), c(n[1])];
+  return { x: x + (R() - 0.5) * 0.16, z: z + MID + (R() - 0.5) * 0.16, y: FLOOR, stand: [stand[0], stand[1] + MID] };
+});
+export const HOME = { x: -2.85, z: 2.6 };
 
 /* ---- 黏土工具：表面有手捏的起伏，朝下的面自然變暗 ---- */
 const M4 = new T.Matrix4(), QU = new T.Quaternion(), EU = new T.Euler(), P3 = new T.Vector3(), S3 = new T.Vector3(), COL = new T.Color();
@@ -128,25 +130,28 @@ function daisy(B, x, z, k) { for (let i = 0; i < 5; i++) leaf(B, x, 0, z, i * 1.
 export function island() {
   const B = new Clay(0.02), R = rng('tea garden'), pick = a => a[Math.floor(R() * a.length)];
   B.add(slab(squircle(6.15, 3.4), 0.7, 0.24), '#8fa870', [0, 0, 0.25], 1, [0, 0, 0], 0.03);
-  // 木平台與一階踏板
-  B.add(rbox(8.86, 0.3, 3.8, 0.05), '#94603a', [0, 0.13, -2.59]);
-  for (let i = 0; i < 8; i++) B.add(rbox(9 + (i % 2) * 0.06, 0.15, 0.475, 0.045), ['#c68b58', '#bd8150', '#cf9663'][i % 3], [0, DECK.y - 0.07, -4.31 + i * 0.492], 1, [0, 0, 0], 0.006);
-  B.add(rbox(1.6, 0.18, 0.4, 0.05), '#b87b4b', [0, 0.09, -0.43]);
-  // 陶磚地，邊緣自然不整齊
+  // 正方形木平台
+  const D = DECK.half, side = D * 2, board = side / 8;
+  B.add(rbox(side - 0.14, 0.3, side - 0.14, 0.05), '#94603a', [0, 0.13, MID]);
+  for (let i = 0; i < 8; i++) B.add(rbox(side, 0.15, board - 0.02, 0.045), ['#c68b58', '#bd8150', '#cf9663'][i % 3], [0, DECK.y - 0.07, MID - D + board * (i + 0.5)], 1, [0, 0, 0], 0.006);
+  // 其他地方全鋪石板，邊緣自然不整齊
   const tone = ['#c9704a', '#d98a62', '#b85f3e', '#d07c55', '#e0a07c'];
-  for (let r = 0; r < 6; r++) for (let i = 0; i < 11; i++) { const x = -5.1 + i * 1.0 + (r % 2) * 0.5 + (R() - 0.5) * 0.1, z = 0.08 + r * 0.97 + (R() - 0.5) * 0.1, edge = Math.pow(abs(x) / 5.15, 4) + Math.pow(max(0, z) / 5.55, 5); if (edge > 0.82 + R() * 0.2) continue; B.add(rbox(0.89, 0.16, 0.85, 0.07), pick(tone), [x, 0.015 + R() * 0.02, z], 1, [0, (R() - 0.5) * 0.14, 0], 0.015); }
-  // 白木餐桌、圓凳與午茶
-  const tx = 0.55, tz = 2.35, wood = ['#f1e8d8', '#e9dcc7', '#f6eee0'];
-  for (let i = 0; i < 4; i++) B.add(rbox(1.95, 0.14, 0.42, 0.05), wood[i % 3], [tx, 1.0, tz - 0.645 + i * 0.43], 1, [0, 0, 0], 0.012);
-  for (const a of [-0.75, 0.75]) for (const b of [-0.5, 0.5]) B.add(rbox(0.2, 0.9, 0.2, 0.05), '#e4d6bf', [tx + a, 0.52, tz + b]);
-  for (const [x, z] of [[2.05, 2.4], [0.55, 3.6], [-0.98, 2.3]]) { B.add(disc(0.42, 0.42, 0.17, 0.06), '#f1e8d8', [x, 0.52, z]); for (let i = 0; i < 3; i++) B.add(new T.CapsuleGeometry(0.075, 0.34, 3, 8), '#e4d6bf', [x + cos(i * 2.1 + 0.4) * 0.26, 0.32, z + sin(i * 2.1 + 0.4) * 0.26]); }
-  B.add(turn([[0, 0], [0.34, 0], [0.52, 0.06], [0.54, 0.09], [0.48, 0.08], [0.32, 0.035], [0, 0.03]], 24), '#a9bcc8', [tx, 1.07, tz]);
-  for (const [x, z, r] of [[-0.15, -0.1, 0.3], [0.17, -0.05, -0.6], [0, 0.22, 1.4]]) { B.add(rbox(0.34, 0.09, 0.2, 0.045), '#e5b878', [tx + x, 1.16, tz + z], 1, [0, r, 0.1]); for (const s of [-0.09, 0.02, 0.11]) B.add(BEAD, s > 0.1 ? '#7f9f52' : '#d2492f', [tx + x + cos(r) * s, 1.22, tz + z - sin(r) * s], [0.055, 0.035, 0.055]); }
-  for (const [x, z] of [[-0.68, -0.4], [0.7, 0.35]]) { B.add(turn([[0, 0], [0.1, 0], [0.13, 0.28], [0.11, 0.28], [0.1, 0.24], [0, 0.24]], 14), '#eda544', [tx + x, 1.07, tz + z]); B.add(BEAD, '#fff6e0', [tx + x, 1.33, tz + z], [0.09, 0.04, 0.09]); }
-  B.add(turn([[0, 0], [0.11, 0], [0.13, 0.12], [0.08, 0.24], [0.1, 0.28]], 12), '#c9704a', [tx + 0.63, 1.07, tz - 0.4]); for (const [a, h] of [[0, 0.34], [0.12, 0.24], [-0.11, 0.26]]) { stem(B, tx + 0.63, 1.3, tz - 0.4, a, h, a * 0.5, 0.014, '#5f8a55'); petals(B, tx + 0.63 + a, 1.3 + h, tz - 0.4 + a * 0.5, 0.11, '#fffaf0', '#f3b63a', 7, 1.1); }
-  // 周圍的小雛菊、草叢與陶片
-  for (const [x, z, k] of [[-5.25, -4.2, 1.45], [-5.45, -1.6, 1.2], [-5.4, 0.7, 1.0], [-5.1, 4.6, 1.2], [5.3, -3.9, 1.3], [5.45, -1.1, 1.1], [5.35, 1.7, 0.95], [5.0, 5.0, 1.15], [-0.9, 5.75, 0.8]]) daisy(B, x, z, k);
-  for (let i = 0; i < 26; i++) { const a = i / 26 * TAU + R() * 0.2, s = squircle(5.6, 3.4)(a), x = cos(a) * s, z = sin(a) * s + 0.25; for (let j = 0; j < 4; j++) leaf(B, x, 0, z, j * 1.57 + i, 0.35 + R() * 0.3, 0.3, 0.06, G.deep[j % 3], 0.4, PETAL); }
-  for (const [x, z, r] of [[-5.35, 2.5, 0.3], [5.4, 3.3, 0.28], [3.3, 5.7, 0.24], [-2.9, 5.65, 0.26], [5.35, 0.2, 0.2]]) B.add(disc(1, 0.96, 1, 0.3, 14), '#c9704a', [x, -0.03, z], [r, 0.12, r * 0.78], [0, x * 7, 0]);
+  for (let r = 0; r < 11; r++) for (let i = 0; i < 12; i++) {
+    const x = -5.75 + i + (r % 2) * 0.5 + (R() - 0.5) * 0.08, z = -4.85 + r * 0.97 + (R() - 0.5) * 0.08;
+    if (max(abs(x), abs(z)) < D - 0.35 || Math.pow(abs(x) / 5.5, 3.4) + Math.pow(abs(z) / 5.5, 3.4) > 0.92 + R() * 0.16) continue;
+    B.add(rbox(0.9, 0.16, 0.87, 0.07), pick(tone), [x, 0.015 + R() * 0.02, z + MID], 1, [0, (R() - 0.5) * 0.1, 0], 0.012);
+  }
+  // 平台上的白木餐桌、四張圓凳與午茶（以桌子中心為原點，整組縮小一點放上平台）
+  const K = 0.88, up = DECK.y - 0.06, S = { add: (g, c, [x, y, z], s = 1, r, d) => (B.add(g, c, [x * K, up + y * K, z * K + MID], Array.isArray(s) ? s.map(v => v * K) : s * K, r, d), S) }, wood = ['#f1e8d8', '#e9dcc7', '#f6eee0'];
+  for (let i = 0; i < 4; i++) S.add(rbox(1.95, 0.14, 0.42, 0.05), wood[i % 3], [0, 1.0, -0.645 + i * 0.43], 1, [0, 0, 0], 0.012);
+  for (const a of [-0.75, 0.75]) for (const b of [-0.5, 0.5]) S.add(rbox(0.2, 0.9, 0.2, 0.05), '#e4d6bf', [a, 0.52, b]);
+  for (const [x, z] of [[1.5, 0.05], [0.05, 1.42], [-1.5, -0.05], [-0.05, -1.42]]) { S.add(disc(0.42, 0.42, 0.17, 0.06), '#f1e8d8', [x, 0.52, z]); for (let i = 0; i < 3; i++) S.add(new T.CapsuleGeometry(0.075, 0.34, 3, 8), '#e4d6bf', [x + cos(i * 2.1 + 0.4) * 0.26, 0.32, z + sin(i * 2.1 + 0.4) * 0.26]); }
+  S.add(turn([[0, 0], [0.34, 0], [0.52, 0.06], [0.54, 0.09], [0.48, 0.08], [0.32, 0.035], [0, 0.03]], 24), '#a9bcc8', [0, 1.07, 0]);
+  for (const [x, z, r] of [[-0.15, -0.1, 0.3], [0.17, -0.05, -0.6], [0, 0.22, 1.4]]) { S.add(rbox(0.34, 0.09, 0.2, 0.045), '#e5b878', [x, 1.16, z], 1, [0, r, 0.1]); for (const s of [-0.09, 0.02, 0.11]) S.add(BEAD, s > 0.1 ? '#7f9f52' : '#d2492f', [x + cos(r) * s, 1.22, z - sin(r) * s], [0.055, 0.035, 0.055]); }
+  for (const [x, z] of [[-0.68, -0.4], [0.7, 0.35]]) { S.add(turn([[0, 0], [0.1, 0], [0.13, 0.28], [0.11, 0.28], [0.1, 0.24], [0, 0.24]], 14), '#eda544', [x, 1.07, z]); S.add(BEAD, '#fff6e0', [x, 1.33, z], [0.09, 0.04, 0.09]); }
+  S.add(turn([[0, 0], [0.11, 0], [0.13, 0.12], [0.08, 0.24], [0.1, 0.28]], 12), '#c9704a', [0.63, 1.07, -0.4]); for (const [a, h] of [[0, 0.34], [0.12, 0.24], [-0.11, 0.26]]) { stem(S, 0.63, 1.3, -0.4, a, h, a * 0.5, 0.014, '#5f8a55'); petals(S, 0.63 + a, 1.3 + h, -0.4 + a * 0.5, 0.11, '#fffaf0', '#f3b63a', 7, 1.1); }
+  // 周圍的小雛菊與草叢
+  for (const [x, z, k] of [[-5.3, -4.0, 1.35], [-3.2, -5.4, 1.2], [1.6, -5.5, 1.1], [-5.65, -0.6, 1.1], [-5.45, 3.6, 1.0], [5.4, -3.6, 1.2], [5.7, 0.2, 0.95], [5.45, 3.9, 0.9], [2.6, 5.95, 0.75], [-2.2, 5.95, 0.75]]) daisy(B, x, z, k);
+  for (let i = 0; i < 26; i++) { const a = i / 26 * TAU + R() * 0.2, s = squircle(5.75, 3.4)(a), x = cos(a) * s, z = sin(a) * s + 0.25; for (let j = 0; j < 4; j++) leaf(B, x, 0, z, j * 1.57 + i, 0.35 + R() * 0.3, 0.3, 0.06, G.deep[j % 3], 0.4, PETAL); }
   return B.mesh();
 }

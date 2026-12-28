@@ -1,7 +1,7 @@
 // 3D 花園的畫面與動作。省效能的做法：模型合併（見 models.js）、共用材質、平常鎖 30fps、跑不動就自動降畫質。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { SPOTS, LANES, GAPS, HOME, FARMER_SCALE, floorY, plantGroup, farmer, island } from './models.js';
+import { SPOTS, HOME, FLOOR, laneAt, laneOf, FARMER_SCALE, plantGroup, farmer, island } from './models.js';
 export { SPOTS };
 const S6 = new THREE.SphereGeometry(1, 6, 5), V = new THREE.Vector3();
 
@@ -30,7 +30,7 @@ export function createGarden(canvas, { onPick, onFarmer }) {
   const hemi = new THREE.HemisphereLight('#fffaf0', '#c0b088', 1.7), fill = new THREE.DirectionalLight('#fff4e4', 0.55), sun = new THREE.DirectionalLight('#fff3d6', 2.4);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 1, far: 50 }); sun.shadow.normalBias = 0.04; sun.shadow.radius = 4;
   scene.add(hemi, sun, fill, island());
-  const F = farmer(); F.position.set(HOME.x, 0.1, HOME.z); F.rotation.y = 0.62; scene.add(F);
+  const F = farmer(); F.position.set(HOME.x, FLOOR, HOME.z); F.rotation.y = 0.62; scene.add(F);
   // 雨與澆水的水滴
   const rainN = 260, rp = new Float32Array(rainN * 6), rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
   const drops = Array.from({ length: rainN }, () => [Math.random() * 12 - 6, Math.random() * 7, Math.random() * 12 - 6]);
@@ -50,23 +50,18 @@ export function createGarden(canvas, { onPick, onFarmer }) {
   function fit() { const vw = W0 - inset.right, vh = Math.max(80, H0 - inset.bottom), a = vw / vh, d = Math.min(72, Math.max(38, 39.5 / Math.min(1, a * 0.92))); cam.position.sub(ctl.target).setLength(d).add(ctl.target); }
 
   /* 農夫的動作：走道移動 → 做事 → 休息 */
-  let q = [], cur = null, acting = null, step = 0, restUntil = performance.now() + 7000, facing = 0.62, lane = HOME.lane;
-  const on = (l, x, z) => LANES[l].z != null ? [x, LANES[l].z] : [LANES[l].x, z];
-  /** 沿著走道走到目的地，不穿過盆栽和餐桌 */
-  function route(to, x, z) {
-    const pts = [on(lane, F.position.x, F.position.z)], side = l => LANES[l].x != null;
-    if (to !== lane) {
-      const mid = (F.position.x + x) / 2, gap = GAPS.reduce((m, g) => Math.abs(g - mid) < Math.abs(m - mid) ? g : m);
-      if (side(lane)) pts.push([LANES[lane].x, 0]); else if (lane === 'deck') pts.push([gap, LANES.deck.z], [gap, 0]);
-      if (side(to)) pts.push([LANES[to].x, 0]); else if (to === 'deck') pts.push([gap, 0], [gap, LANES.deck.z]);
-    }
-    lane = to; pts.push(on(to, x, z), [x, z]); return pts;
+  let q = [], cur = null, acting = null, step = 0, restUntil = performance.now() + 7000, facing = 0.62;
+  /** 沿著平台外圍的走道，挑比較近的方向繞過去 */
+  function route(x, z) {
+    const a = laneOf(F.position.x, F.position.z), b = laneOf(x, z), d = ((b - a + 6) % 4) - 2, pts = [laneAt(a)];
+    if (d > 0) for (let c = Math.floor(a) + 1; c < a + d; c++) pts.push(laneAt(c)); else for (let c = Math.ceil(a) - 1; c > a + d; c--) pts.push(laneAt(c));
+    pts.push(laneAt(b), [x, z]); return pts;
   }
-  function goPlant(id, act, cb) { const g = plants.get(id); if (!g) { cb && cb(); return; } const s = g.userData.spot; q = route(s.lane, ...s.stand); acting = { act, id, cb, until: 0 }; cur = null; restUntil = 0; }
+  function goPlant(id, act, cb) { const g = plants.get(id); if (!g) { cb && cb(); return; } const s = g.userData.spot; q = route(...s.stand); acting = { act, id, cb, until: 0 }; cur = null; restUntil = 0; }
   function wander(now) {
     const ids = [...plants.keys()], due = ids.filter(i => plants.get(i).userData.v.task);
     const pool = due.length && Math.random() < 0.6 ? due : ids;
-    if (pool.length) goPlant(pool[Math.floor(Math.random() * pool.length)], 'look'); else { const [l, x, z] = [['left', HOME.x, HOME.z], ['cross', 1.6, 0], ['right', 3.08, 3], ['deck', -1.6, -2.55], ['left', -3.3, 2]][Math.floor(Math.random() * 5)]; q = route(l, x, z); }
+    if (pool.length) goPlant(pool[Math.floor(Math.random() * pool.length)], 'look'); else q = Math.random() < 0.4 ? route(HOME.x, HOME.z) : route(...laneAt(Math.random() * 4));
   }
   function moveFarmer(dt, now) {
     const u = F.userData; let walking = false;
@@ -85,12 +80,12 @@ export function createGarden(canvas, { onPick, onFarmer }) {
     u.armR.rotation.x += ((work ? -1.35 : s * 0.3) - u.armR.rotation.x) * Math.min(1, dt * 8); u.armR.rotation.z = work ? 0 : 0.25;
     u.can.visible = !!(acting && acting.act === 'water'); u.basket.visible = !u.can.visible;
     u.can.rotation.x += ((work && acting.act === 'water' ? 1.75 : 0) - u.can.rotation.x) * Math.min(1, dt * 7);
-    ground += (floorY(F.position.x, F.position.z) - ground) * Math.min(1, dt * 12); F.position.y = ground + (walking ? Math.abs(Math.cos(step)) * 0.05 : 0); u.body.scale.y = 1 + (still ? 0 : Math.sin(now / 450) * 0.008); u.head.rotation.z = Math.sin(now / 900) * 0.04; u.head.rotation.x = acting && acting.until ? 0.2 : 0;
+    F.position.y = FLOOR + (walking ? Math.abs(Math.cos(step)) * 0.05 : 0); u.body.scale.y = 1 + (still ? 0 : Math.sin(now / 450) * 0.008); u.head.rotation.z = Math.sin(now / 900) * 0.04; u.head.rotation.x = acting && acting.until ? 0.2 : 0;
     if (work) spray(acting);
     // 揮手
     if (!walking && !acting && q.length === 0 && restUntil - now > 300) u.armL.rotation.z = -2.5 + Math.sin(now / 130) * 0.25;
   }
-  let sprayT = 0, ground = 0.1;
+  let sprayT = 0;
   function spray(a) { sprayT++; if (sprayT % 3) return; const f = fxs.find(f => f.t > 0.8), g = plants.get(a.id); if (!f || !g) return; const w = a.act === 'water'; f.t = 0; f.up = !w; f.x = g.position.x + (Math.random() - 0.5) * 0.5; f.z = g.position.z + (Math.random() - 0.5) * 0.4 + (w ? 0.1 : 0); f.y = g.position.y + (w ? 1.35 : 0.6); fx.material.color.set({ water: '#58bff0', fertilize: '#ffd84d', repot: '#d98a55', photo: '#ff9fb4', move: '#ffd84d' }[a.act] || '#ffd84d'); }
   function updateFx(dt) { let any = false; fxs.forEach((f, i) => { f.t += dt; const on = f.t < 0.8; any = any || on; O.position.set(f.x || 0, on ? f.y + (f.up ? f.t * 1.1 : -f.t * f.t * 1.5) : -50, f.z || 0); O.scale.setScalar(on ? 0.045 * (1 - f.t * 0.6) : 0.001); O.updateMatrix(); fx.setMatrixAt(i, O.matrix); }); fx.visible = any; if (any) fx.instanceMatrix.needsUpdate = true; }
 
