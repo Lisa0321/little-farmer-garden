@@ -111,7 +111,7 @@ ${a.tasks.map(taskCard).join('')}
   form(id) {
     const p = id ? get(id) : null, pl = p?.place || { kind: 'balcony', face: 4 };
     return `<div class="head"><h1>${p ? '編輯 ' + esc(p.name) : '新增植物'}</h1><button class="link" data-go="${p ? 'plant:' + id : 'plants'}">取消</button></div><form id="pform" data-heading="${pl.heading ?? ''}" data-alt="${pl.blockAlt ?? ''}">
-<label class="f">植物名稱<input id="f-name" required maxlength="30" list="species" autocomplete="off" placeholder="例如：九層塔" value="${esc(p?.name)}"></label><datalist id="species">${Care.SPECIES.map(s => `<option value="${s.name}">`).join('')}</datalist><p class="muted" id="f-match" style="margin-top:6px"></p>
+<div class="combo"><label class="f">植物名稱<input id="f-name" required maxlength="30" role="combobox" aria-expanded="false" aria-controls="species" aria-autocomplete="list" autocomplete="off" placeholder="例如：九層塔" value="${esc(p?.name)}"></label><button type="button" id="f-open" tabindex="-1" aria-label="打開植物清單"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><ul id="species" role="listbox" aria-label="植物清單" hidden></ul></div><p class="muted" id="f-match" style="margin-top:6px"></p>
 <label class="f" id="f-kindbox" hidden>它比較像哪一類<select id="f-kind">${Object.keys(Care.TYPES).map(k => `<option ${p?.kind === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
 <label class="f">放在哪裡<select id="f-place">${opt(Care.PLACES, pl.kind)}</select></label>
 <label class="f" id="f-facebox">陽台或窗戶朝哪邊<select id="f-face">${Care.FACES.map((f, i) => `<option value="${i}" ${+pl.face === i ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
@@ -217,7 +217,30 @@ const DO = {
 };
 function setLoc(l) { setSetting('loc', l); refresh(); loadWeather(true); toast('位置已設定：' + l.name); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-go],[data-do]'); if (!b) return; if (b.dataset.go) return go(b.dataset.go); const f = DO[b.dataset.do]; f ? f(b.dataset.id, b) : report(b.dataset.id, b.dataset.do); });
-document.addEventListener('input', e => { if (e.target.closest('#pform')) formUi(); });
+/* 植物選單：固定顯示在欄位正下方，可以點選、打字篩選或用上下鍵 */
+function species(open, all) {
+  const box = $('#species'), i = $('#f-name'); if (!box) return;
+  const t = i.value.trim(), list = !open ? [] : Care.SPECIES.filter(s => all || !t || [s.name, ...s.alias].some(n => n.includes(t)));
+  box.innerHTML = list.map((s, k) => `<li role="option" id="sp-${k}" data-name="${s.name}" aria-selected="${s.name === t}">${s.name}</li>`).join('');
+  box.hidden = !list.length; i.setAttribute('aria-expanded', !box.hidden); i.removeAttribute('aria-activedescendant');
+  if (all) { const c = box.querySelector('[aria-selected=true]'); if (c) box.scrollTop = c.offsetTop - 60; else box.scrollTop = 0; }
+}
+function pickSpecies(li) { $('#f-name').value = li.dataset.name; species(false); formUi(); }
+document.addEventListener('mousedown', e => { if (e.target.closest('#species,#f-open')) e.preventDefault(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.combo')) species(false); });
+document.addEventListener('focusout', e => { if (e.target.id === 'f-name') species(false); });
+document.addEventListener('click', e => {
+  const li = e.target.closest('#species li'); if (li) return pickSpecies(li);
+  if (e.target.closest('#f-open')) species($('#species').hidden, true); else if (e.target.id === 'f-name' && $('#species').hidden) species(true, true);
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id !== 'f-name' || e.isComposing) return; const box = $('#species'), now = box?.querySelector('.on');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (box.hidden) species(true, true); const L = [...box.children]; if (!L.length) return;
+    const n = L[(L.indexOf(now) + (e.key === 'ArrowDown' ? 1 : now ? -1 : 0) + L.length) % L.length]; now?.classList.remove('on'); n.classList.add('on'); n.scrollIntoView({ block: 'nearest' }); e.target.setAttribute('aria-activedescendant', n.id);
+  } else if (e.key === 'Enter' && now) { e.preventDefault(); pickSpecies(now); } else if (e.key === 'Escape') species(false);
+});
+document.addEventListener('input', e => { if (e.target.id === 'f-name') species(true); if (e.target.closest('#pform')) formUi(); });
 document.addEventListener('change', e => { if (e.target.id === 'f-face') { $('#pform').dataset.heading = ''; formUi(); } if (e.target.id === 'city' && e.target.value) { const [lat, lon] = CITIES[e.target.value]; setLoc({ name: e.target.value, lat, lon }); } });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
