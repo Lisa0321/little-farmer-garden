@@ -97,6 +97,11 @@ function feedNote(id) {
   if (p.health && p.health <= 2) return '它還在恢復，先不要施肥。';
   return ago !== null && ago < s.fert ? `距上次才 ${ago} 天，先不用施肥。` : '剛種下、剛換盆或天氣太冷時，先不要施肥。';
 }
+/* 「怎麼照顧」彈窗 */
+function careCard(id) {
+  const p = get(id), s = info[id].profile;
+  return `<div class="head"><h1>怎麼照顧${esc(p.name)}</h1></div><p>${esc(s.tip)}</p><ul class="log"><li><time>土壤</time><span>${esc(s.soil)}</span></li><li><time>適合溫度</time><span>${s.temp[0]}–${s.temp[1]}°C</span></li><li><time>施肥</time><span>${s.fertM.join('、')} 月，每 ${s.fert} 天一次。${needs(id, 'fertilize') ? '' : feedNote(id)}</span></li><li><time>換盆</time><span>${s.repot ? `約每 ${s.repot} 個月，適合 ${s.repotM.join('、')} 月` : '一年生，通常不用換盆'}</span></li></ul><button type="button" class="btn" data-do="care-close">知道了</button>`;
+}
 const VIEWS = {
   today() {
     const P = plants();
@@ -106,7 +111,7 @@ const VIEWS = {
   },
   plants() {
     const P = plants(), G = all('plant').filter(p => p.status === 'gone');
-    return `<div class="head"><h1>我的植物</h1><button class="btn" data-go="form">新增</button></div>${P.length > SPOTS.length ? `<p class="muted">花園裡最多顯示 ${SPOTS.length} 盆，其他的仍會照常提醒。</p>` : ''}<div class="list">${P.map(p => { const a = info[p.id]; return `<button type="button" data-go="plant:${p.id}"><span class="dot" style="--c:#${a.profile.color}"><i></i></span><span><h3>${esc(p.name)}</h3><small>${esc(Care.PLACES[p.place.kind].name)}・${a.tasks.length ? a.tasks.map(t => esc(t.title)).join('、') : '下次澆水 ' + nice(a.moisture.due)}</small></span><span class="muted">種了 ${Math.max(0, a.age)} 天</span></button>`; }).join('') || '<p>還沒有植物。</p>'}</div>${G.length ? `<section class="block"><h2>紀念角</h2><ul class="log">${G.map(p => `<li><time>${esc(p.name)}</time><span>${esc(p.lesson || '謝謝你陪過這座花園')}</span></li>`).join('')}</ul></section>` : `<section class="block"><button class="link" data-go="form-gone">把之前沒養活的植物放進紀念角</button></section>`}`;
+    return `<div class="head"><h1>我的植物</h1><button class="btn" data-go="form">新增</button></div>${P.length > SPOTS.length ? `<p class="muted">花園裡最多顯示 ${SPOTS.length} 盆，其他的仍會照常提醒。</p>` : ''}<div class="list">${P.map(p => { const a = info[p.id]; return `<button type="button" data-go="plant:${p.id}"><span class="dot" style="--c:#${a.profile.color}"><i></i></span><span><h3>${esc(p.name)}</h3><small>${esc(Care.PLACES[p.place.kind].name)}・${a.tasks.length ? a.tasks.map(t => esc(t.title)).join('、') : `<span class="nb">下次澆水 ${nice(a.moisture.due)}</span>`}</small></span><span class="muted nb">種了 ${Math.max(0, a.age)} 天</span></button>`; }).join('') || '<p>還沒有植物。</p>'}</div>${G.length ? `<section class="block"><h2>紀念角</h2><ul class="log">${G.map(p => `<li><time>${esc(p.name)}</time><span>${esc(p.lesson || '謝謝你陪過這座花園')}</span></li>`).join('')}</ul></section>` : `<section class="block"><button class="link" data-go="form-gone">把之前沒養活的植物放進紀念角</button></section>`}`;
   },
   plant(id) {
     const p = get(id); if (!p || !info[id]) return VIEWS.plants();
@@ -114,11 +119,10 @@ const VIEWS = {
     const sun = p.place.kind === 'balcony' || p.place.kind === 'window' ? '朝' + Care.FACES[p.place.face] : '', shade = p.place.blocked ? `<p class="muted">已扣掉對面遮擋：太陽低於 ${+(p.place.blockAlt ?? 35)} 度不算${p.place.blockAlt == null ? '（假設值）' : ''}</p>` : '';
     return `<div class="head"><div><h1>${esc(p.name)}</h1><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p></div><button class="link" data-go="plants">返回</button></div>
 ${a.tasks.map(taskCard).join('')}
-<div class="meter"><div><span>盆土水分（估計）</span><span>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%，下次澆水 ' + nice(m.due)}</span></div><u><i style="width:${m.unknown ? 0 : m.level * 100}%;--c:#3b9fdc"></i></u>${needs(id, 'water') ? '' : `<p class="muted" style="margin-top:6px">${dryNote(id)}</p>`}</div>
+<div class="meter"><div><span>盆土水分（估計）</span><span>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%'}</span></div><u><i style="width:${m.unknown ? 0 : m.level * 100}%;--c:#3b9fdc"></i></u>${needs(id, 'water') ? '' : `<p class="muted" style="margin-top:6px">${dryNote(id)}${m.due > Care.key(new Date()) ? ` <span class="nb">下次澆水 ${nice(m.due)}</span>` : ''}</p>`}</div>
 <div class="meter"><div><span>晴天直射日照</span><span>${a.hours} 小時，需要 ${s.sun[0]}–${s.sun[1]}</span></div><u><b style="left:${s.sun[0] / top * 100}%;width:${(s.sun[1] - s.sun[0]) / top * 100}%"></b><i style="width:${a.hours / top * 100}%;--c:#ffc93cbb"></i></u>${shade}</div>
 <div class="meter"><div><span>今天戶外濕度</span><span>${a.humidity == null ? '沒有資料' : Math.round(a.humidity) + '%'}，喜歡 ${s.hum[0]}–${s.hum[1]}%</span></div><u><b style="left:${s.hum[0]}%;width:${s.hum[1] - s.hum[0]}%"></b><i style="width:${a.humidity || 0}%;--c:#7cc4cbbb"></i></u></div>
-<div class="row"><button class="btn alt" data-do="check" data-id="${id}">健康檢查</button></div>
-<section class="block"><h2>怎麼照顧</h2><p>${esc(s.tip)}</p><ul class="log" style="margin-top:9px"><li><time>土壤</time><span>${esc(s.soil)}</span></li><li><time>適合溫度</time><span>${s.temp[0]}–${s.temp[1]}°C</span></li><li><time>施肥</time><span>${s.fertM.join('、')} 月，每 ${s.fert} 天一次。${needs(id, 'fertilize') ? '' : feedNote(id)}</span></li><li><time>換盆</time><span>${s.repot ? `約每 ${s.repot} 個月，適合 ${s.repotM.join('、')} 月` : '一年生，通常不用換盆'}</span></li></ul></section>
+<div class="row even"><button class="btn alt" data-do="care" data-id="${id}" aria-haspopup="dialog">怎麼照顧</button><button class="btn alt" data-do="check" data-id="${id}">健康檢查</button></div>
 ${ph.length ? `<section class="block"><h2>生長照片</h2><div class="photos">${ph.map(l => `<figure><img alt="${esc(p.name)} ${l.at.slice(0, 10)}" data-photo="${esc(l.photoId)}" data-drive="${esc(l.driveId || '')}">${l.at.slice(5, 10).replace('-', '/')}${l.health ? `・健康 ${+l.health}/5` : ''}</figure>`).join('')}</div></section>` : ''}
 <section class="block"><h2>紀錄</h2><ul class="log">${L.slice(0, 40).map(l => `<li><time>${l.at.slice(5, 10).replace('-', '/')} ${l.at.slice(11)}</time><span>${esc(LOGNAME[l.type] || l.type)}${l.text ? '：' + esc(l.text) : ''}</span></li>`).join('') || '<li><time>還沒有</time><span>完成任務後會出現在這裡</span></li>'}</ul></section>
 <div class="row"><button class="btn alt" data-go="form:${id}">編輯位置與盆器</button><button class="btn warn" data-go="gone:${id}">它離開了</button></div>`;
@@ -217,6 +221,7 @@ function makeDemo() {
 const DO = {
   demo() { makeDemo(); $('#demo').hidden = false; go('today'); refresh(); }, 'demo-end'() { demo = null; $('#demo').hidden = true; go('today'); refresh(); },
   undo() { $('#toast').classList.remove('on'); undo && undo(); undo = null; },
+  care(id) { const d = $('#care'); d.innerHTML = careCard(id); d.showModal(); d.scrollTop = 0; }, 'care-close'() { $('#care').close(); },
   check(id) { editing = { id }; go('check:' + id); }, apply: id => finish(id, true), nosave: id => finish(id, false),
   face() { measure('face', d => { const f = $('#pform'); if (!f) return; $('#f-face').value = Care.faceOf(d).face; f.dataset.heading = d; formUi(); toast(`朝向已填好：${Care.FACES[Care.faceOf(d).face]}`); }); },
   height() { measure('height', d => { const f = $('#pform'); if (!f) return; f.dataset.alt = d; formUi(); toast(`已記下：${d} 度以下會被擋住`); }); },
@@ -265,6 +270,7 @@ document.addEventListener('submit', async e => {
   if (f.id === 'lform') { const url = $('#l-url').value.trim(), c = { url, key: $('#l-key').value.trim() }, b = f.querySelector('.btn'); if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('網址不對，應該是 script.google.com 開頭、/exec 結尾'); b.disabled = true; try { setSetting('app', location.origin + location.pathname); await sync(c); LS.set('cloud', c); toast('連接成功'); render(); syncSoon(); } catch (x) { b.disabled = false; toast('連接失敗：' + x.message); } }
 });
 $('#restore').addEventListener('change', async e => { try { const j = JSON.parse(await e.target.files[0].text()), ok = Object.values(j).filter(r => r && r.id && r.kind && r.data && r.updatedAt); if (!ok.length) throw 0; let n = 0; ok.forEach(r => { if (!recs[r.id] || recs[r.id].updatedAt < r.updatedAt) { recs[r.id] = { ...r, dirty: true }; n++; } }); LS.set('recs', recs); dropGps(); refresh(); syncSoon(); toast(`還原完成，更新 ${n} 筆`); } catch { toast('這不是花園的備份檔'); } });
+$('#care').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#grip').onclick = () => { const c = $('#panel').classList; sheet(c.contains('low') ? '' : c.contains('tall') ? '' : walking ? 'low' : 'tall'); };
 /* 兩種看法：俯瞰、走進花園。走進去時手機面板先收起來，畫面比較大 */
 let walking = false;
@@ -275,10 +281,12 @@ $('#mode').onclick = () => { walking = !walking; garden.walk(walking); document.
 $('#bubble').onclick = () => { tipN = 0; go('today'); };
 
 /* ---- 啟動 ---- */
-function size() { if (!garden) return; const wide = innerWidth >= 860; garden.resize(innerWidth, innerHeight, { bottom: wide ? 0 : $('#panel').classList.contains('low') ? $('#tabs').offsetHeight + 2 : Math.round(innerHeight * (innerHeight <= 480 ? 0.58 : 0.46)) - 24, right: wide ? 416 : 0 }); }
+const side = matchMedia('(min-width:860px),(min-width:600px) and (max-height:480px)'); // 面板放右邊的條件，和 style.css 一致
+let rail = 0; // 面板佔掉右邊多寬
+function size() { if (!garden) return; const wide = side.matches; rail = wide ? innerWidth - $('#panel').getBoundingClientRect().left : 0; garden.resize(innerWidth, innerHeight, { bottom: wide ? 0 : $('#panel').classList.contains('low') ? $('#tabs').offsetHeight + 2 : Math.round(innerHeight * (innerHeight <= 480 ? 0.58 : 0.46)) - 24, right: rail }); }
 try {
   garden = createGarden($('#scene'), { onPick: id => go('plant:' + id), onFarmer: () => { bubbleT = 0; greet(); }, onWalk: () => sheet('low') }); modeUi();
-  garden.onFrame = () => { const b = $('#bubble'); if (b.hidden) return; const p = garden.head(); if (p.off) { b.style.transform = 'translate(-999px,0)'; return; } const w = b.offsetWidth, room = innerWidth >= 860 ? innerWidth - 416 : innerWidth, x = Math.max(8, Math.min(room - w - 8, p.x - w / 2)), y = Math.max(76, p.y - b.offsetHeight - 10); b.style.transform = `translate(${x}px,${y}px)`; b.style.setProperty('--tail', Math.max(20, Math.min(w - 20, p.x - x)) + 'px'); };
+  garden.onFrame = () => { const b = $('#bubble'); if (b.hidden) return; const p = garden.head(); if (p.off) { b.style.transform = 'translate(-999px,0)'; return; } const w = b.offsetWidth, room = innerWidth - rail, x = Math.max(8, Math.min(room - w - 8, p.x - w / 2)), y = Math.max(76, p.y - b.offsetHeight - 10); b.style.transform = `translate(${x}px,${y}px)`; b.style.setProperty('--tail', Math.max(20, Math.min(w - 20, p.x - x)) + 'px'); };
   size(); addEventListener('resize', size); $('#loading').remove();
 } catch (e) { console.error(e); $('#loading').textContent = '這台裝置開不了 3D 花園，但下方的照顧提醒都能用。'; }
 window.gardenStats = () => garden && garden.stats();
