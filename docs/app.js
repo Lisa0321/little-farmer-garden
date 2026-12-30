@@ -153,7 +153,7 @@ const VIEWS = {
     const a = info[id], s = a.profile, m = a.moisture, L = logs().filter(l => l.plantId === id), top = Math.max(12, a.hours);
     const sun = p.place.kind === 'balcony' || p.place.kind === 'window' ? '朝' + Care.FACES[p.place.face] : '', shade = p.place.blocked ? `<p class="muted">已扣掉對面遮擋：太陽低於 ${+(p.place.blockAlt ?? 35)} 度不算${p.place.blockAlt == null ? '（假設值）' : ''}</p>` : '';
     return `<div class="head"><div><h1>${esc(p.name)}</h1><div class="sub"><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p><button type="button" class="pen" data-go="form:${id}" aria-label="編輯位置與盆器" title="編輯位置與盆器"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/></svg></button></div></div><button class="link" data-do="back" data-id="${trail().filter(v => /^(today|plants)$/.test(v)).at(-1) || 'plants'}">返回</button></div>
-${todo(id)}<div class="stats">${waterCard(id)}
+${todo(id)}${p.guess ? `<p class="muted guess">我還不認識這種植物，先用「${esc(p.kind || p.species)}」的方式照顧，僅供參考。</p>` : ''}<div class="stats">${waterCard(id)}
 <section class="stat"><h2>盆土水分</h2>${pie(m.unknown ? 0 : m.level)}<p><b>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%'}</b><small>${m.unknown ? '澆過一次就能估計' : '估計值'}</small></p></section>
 <section class="stat"><h2>晴天直射日照</h2>${ring(a.hours, s.sun, top, '#e9ab1f', ['偏少', '剛好', '太多'], [s.sun[0] * 0.6, s.sun[1] + 1.5])}<p><b>${a.hours} 小時</b><small>適合 ${s.sun[0]}–${s.sun[1]} 小時</small></p></section>
 <section class="stat"><h2>今天戶外濕度</h2>${ring(a.humidity == null ? null : Math.round(a.humidity), s.hum, 100, '#3f9aa6', ['偏低', '剛好', '偏高'])}<p><b>${a.humidity == null ? '沒有資料' : Math.round(a.humidity) + '%'}</b><small>適合 ${s.hum[0]}–${s.hum[1]}%</small></p></section></div>
@@ -172,10 +172,10 @@ ${todo(id)}<div class="stats">${waterCard(id)}
   },
   form(id) {
     const p = id ? get(id) : null, pl = p?.place || { kind: 'balcony', face: 4 };
-    return `<div class="head"><h1>${p ? '編輯 ' + esc(p.name) : '新增植物'}</h1><button class="link" data-do="back" data-id="${p ? 'plant:' + id : 'plants'}">取消</button></div><form id="pform" data-heading="${pl.heading ?? ''}" data-alt="${pl.blockAlt ?? ''}">
-<div class="combo"><label class="f">植物名稱<input id="f-name" required maxlength="30" role="combobox" aria-expanded="false" aria-controls="species" aria-autocomplete="list" autocomplete="off" placeholder="例如：九層塔" value="${esc(p?.name)}"></label><button type="button" id="f-open" tabindex="-1" aria-label="打開植物清單"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><ul id="species" role="listbox" aria-label="植物清單" hidden></ul></div><p class="muted" id="f-match" style="margin-top:6px"></p>
-<label class="f" id="f-kindbox" hidden>它比較像哪一類<select id="f-kind">${Object.keys(Care.TYPES).map(k => `<option ${p?.kind === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
-<label class="f">放在哪裡<select id="f-place">${opt(Care.PLACES, pl.kind)}</select></label>
+    return `<div class="head"><h1>${p ? '編輯 ' + esc(p.name) : '新增植物'}</h1><button class="link" data-do="back" data-id="${p ? 'plant:' + id : 'plants'}">取消</button></div><form id="pform" novalidate data-heading="${pl.heading ?? ''}" data-alt="${pl.blockAlt ?? ''}">
+<div class="combo"><label class="f">植物名稱<b class="must" aria-hidden="true">*</b><input id="f-name" required maxlength="30" role="combobox" aria-expanded="false" aria-controls="species" aria-autocomplete="list" autocomplete="off" placeholder="例如：九層塔" value="${esc(p?.name)}"></label><button type="button" id="f-open" tabindex="-1" aria-label="打開植物清單"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><ul id="species" role="listbox" aria-label="植物清單" hidden></ul></div><p class="muted" id="f-match" style="margin-top:6px"></p>
+<label class="f" id="f-kindbox" hidden>它比較像哪一類<b class="must" aria-hidden="true">*</b><select id="f-kind" required><option value="" disabled ${p?.kind ? '' : 'selected'}>請選擇</option>${Object.keys(Care.TYPES).map(k => `<option ${p?.kind === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
+<label class="f">放在哪裡<b class="must" aria-hidden="true">*</b><select id="f-place" required>${opt(Care.PLACES, pl.kind)}</select></label>
 <label class="f" id="f-facebox">陽台或窗戶朝哪邊<select id="f-face">${Care.FACES.map((f, i) => `<option value="${i}" ${+pl.face === i ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
 <div id="f-compass"><button type="button" class="btn alt" data-do="face" style="margin-top:9px">用手機量方向</button><p class="muted" id="f-heading" style="margin-top:7px"></p></div>
 <label class="c" id="f-blockbox"><input type="checkbox" id="f-block" ${pl.blocked ? 'checked' : ''}>對面有大樓或樹擋住陽光</label><div id="f-altbox"><button type="button" class="btn alt" data-do="height">量擋住的高度</button><p class="muted" id="f-alt" style="margin-top:7px"></p></div><label class="c" id="f-rainbox"><input type="checkbox" id="f-rain" ${pl.rain ? 'checked' : ''}>淋得到雨</label>
@@ -236,7 +236,7 @@ async function loadPhotos() {
 }
 function formUi() {
   const s = Care.match($('#f-name').value), k = $('#f-place').value, has = $('#f-name').value.trim();
-  $('#f-match').textContent = !has ? '' : s ? `我認識它，會用「${s.name}」的方式照顧。` : '我還不認識它，先選一個最像的類型：';
+  $('#f-match').textContent = !has ? '' : s ? `我認識它，會用「${s.name}」的方式照顧。` : '我還不認識它，請選一個最像的類型：';
   $('#f-kindbox').hidden = !has || !!s; $('#f-facebox').hidden = !/balcony|window/.test(k); $('#f-blockbox').hidden = k === 'indoor'; $('#f-rainbox').hidden = k !== 'balcony';
   const { heading, alt } = $('#pform').dataset; $('#f-compass').hidden = $('#f-facebox').hidden; $('#f-altbox').hidden = k === 'indoor' || !$('#f-block').checked;
   $('#f-heading').textContent = heading !== '' ? `實測：${Care.FACES[$('#f-face').value]}，${heading} 度` : '分不出方位的話，用指南針量最快。';
@@ -246,6 +246,11 @@ function formUi() {
 function cantMeasure(instead) {
   const no = unavailable(); if (!no) return false;
   const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">${no[0]}</h2><div id="ask-p"><p>${no[1]}</p><p>${instead}</p></div><div class="row"><button type="button" class="btn end" data-do="ask-close" autofocus>知道了</button></div>`; d.showModal(); return true;
+}
+/** 必填沒填：跳出提醒，關掉後把那個欄位帶到眼前 */
+function missing(name, field) {
+  const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">還有必填沒完成</h2><p id="ask-p">「${name}」是必填，${field === '#f-kind' ? '選一個最像的類型，小農夫才知道怎麼照顧它' : '填好才能存檔'}。</p><div class="row"><button type="button" class="btn end" data-do="ask-close" autofocus>知道了</button></div>`; d.showModal();
+  d.addEventListener('close', () => { const el = $(field); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }, { once: true });
 }
 let undo = null, toastT;
 function toast(text, back) { const t = $('#toast'); t.replaceChildren(document.createTextNode(text)); undo = back || null; if (back) { const b = document.createElement('button'); b.textContent = '復原'; b.dataset.do = 'undo'; t.append(b); } t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), back ? 7000 : 3500); }
@@ -328,7 +333,7 @@ document.addEventListener('change', e => { if (e.target.id === 'f-face') { $('#p
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'pform') {
-    const name = $('#f-name').value.trim(); if (!name) return; const id = view.split(':')[1], old = id && get(id), s = Care.match(name), kind = $('#f-kind').value, k = $('#f-place').value;
+    const name = $('#f-name').value.trim(); if (!name) return missing('植物名稱', '#f-name'); if (!Care.match(name) && !$('#f-kind').value) return missing('它比較像哪一類', '#f-kind'); if (!$('#f-date').reportValidity()) return; const id = view.split(':')[1], old = id && get(id), s = Care.match(name), kind = $('#f-kind').value, k = $('#f-place').value;
     const p = { ...(old || { adj: 1, status: 'alive', createdAt: stamp() }), id: id || uid(), name, species: s ? s.name : Care.TYPES[kind], guess: !s, kind: s ? null : kind, profile: old && old.name === name ? old.profile : null, pot: $('#f-pot').value, plantedAt: ($('#f-date').value || Care.key(new Date())) + 'T09:00', place: { kind: k, face: +$('#f-face').value, blocked: k !== 'indoor' && $('#f-block').checked, ...(/balcony|window/.test(k) && f.dataset.heading !== '' ? { heading: +f.dataset.heading } : {}), ...(k !== 'indoor' && $('#f-block').checked && f.dataset.alt !== '' ? { blockAlt: +f.dataset.alt } : {}), rain: k === 'balcony' && $('#f-rain').checked } };
     const w = $('#f-water')?.value; save(p); if (w) log(p.id, 'water', { at: stamp(Care.add(new Date(), -w)) });
     compute(); paint(); go('plant:' + p.id); say(old ? '新位置記下了！' : `歡迎${name}！我會好好看著它。`);
