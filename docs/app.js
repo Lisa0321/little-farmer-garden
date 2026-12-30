@@ -99,6 +99,21 @@ function feedNote(id) {
   if (p.health && p.health <= 2) return '它還在恢復，先不要施肥。';
   return ago !== null && ago < s.fert ? `距上次才 ${ago} 天，先不用施肥。` : '剛種下、剛換盆或天氣太冷時，先不要施肥。';
 }
+/* 植物資料的卡片：圓餅看剩多少，圓環看有沒有落在適合的範圍 */
+const arc = (r, a, b, cls, c = '') => `<circle class="${cls}" cx="50" cy="50" r="${r}" pathLength="100" stroke-dasharray="${Math.max(0, b - a)} 100" stroke-dashoffset="${-a}"${c && ` stroke="${c}"`}/>`;
+const pie = v => `<svg class="chart" viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(-90 50 50)"><circle cx="50" cy="50" r="42" fill="#f0e2cd"/>${arc(21, 0, Math.max(0, Math.min(1, v)) * 100, 'slice', '#3b9fdc')}</g></svg>`;
+// far：差多少以上才算真的不合適，日照的標準和 engine.js 的換位置提醒一致
+function ring(v, [lo, hi], top, color, words, far = [lo, hi]) {
+  const at = x => Math.max(0, Math.min(100, x / top * 100));
+  return `<svg class="chart" viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(-90 50 50)">${arc(35, 0, 100, 'arc', '#f0e2cd')}${v == null ? '' : arc(35, 0, at(v), 'arc', color)}${arc(46, at(lo), at(hi), 'fit')}</g>${v == null ? '' : `<text x="50" y="50">${v < far[0] ? words[0] : v > far[1] ? words[2] : v < lo ? '稍少' : v > hi ? '稍多' : words[1]}</text>`}</svg>`;
+}
+// 該澆水時整張卡片可以點，回到「今日」回報
+function waterCard(id) {
+  const { due } = info[id].moisture, d = Care.days(new Date(), due + 'T00:00'), drop = `<svg class="chart drop" viewBox="0 0 24 24" aria-hidden="true">${ICON.water}</svg>`;
+  if (needs(id, 'water')) return `<button type="button" class="stat due" data-go="today"><h2>下次澆水</h2>${drop}<p><b>今天該澆水</b><small>點這裡去回報</small></p></button>`;
+  const done = d > 0 && !/^現在/.test(dryNote(id)) ? dryNote(id).replace('。', '') : '';
+  return `<section class="stat"><h2>下次澆水</h2>${drop}<p><b>${d > 0 ? (d === 1 ? '明天' : `${d} 天後`) : '今天不用澆'}</b><small>${d > 0 ? done || `${+due.slice(5, 7)} 月 ${+due.slice(8, 10)} 日` : dryNote(id).replace('。', '')}</small></p></section>`;
+}
 /* 「怎麼照顧」彈窗 */
 function careCard(id) {
   const p = get(id), s = info[id].profile;
@@ -119,15 +134,16 @@ const VIEWS = {
     const p = get(id); if (!p || !info[id]) return VIEWS.plants();
     const a = info[id], s = a.profile, m = a.moisture, L = logs().filter(l => l.plantId === id).sort((x, y) => x.at < y.at ? 1 : -1), ph = L.filter(l => l.photoId), top = Math.max(12, a.hours);
     const sun = p.place.kind === 'balcony' || p.place.kind === 'window' ? '朝' + Care.FACES[p.place.face] : '', shade = p.place.blocked ? `<p class="muted">已扣掉對面遮擋：太陽低於 ${+(p.place.blockAlt ?? 35)} 度不算${p.place.blockAlt == null ? '（假設值）' : ''}</p>` : '';
-    return `<div class="head"><div><h1>${esc(p.name)}</h1><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p></div><button class="link" data-go="plants">返回</button></div>
-${a.tasks.map(taskCard).join('')}
-<div class="meter"><div><span>盆土水分（估計）</span><span>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%'}</span></div><u><i style="width:${m.unknown ? 0 : m.level * 100}%;--c:#3b9fdc"></i></u>${needs(id, 'water') ? '' : `<p class="muted" style="margin-top:6px">${dryNote(id)}${m.due > Care.key(new Date()) ? ` <span class="nb">下次澆水 ${nice(m.due)}</span>` : ''}</p>`}</div>
-<div class="meter"><div><span>晴天直射日照</span><span>${a.hours} 小時，需要 ${s.sun[0]}–${s.sun[1]}</span></div><u><b style="left:${s.sun[0] / top * 100}%;width:${(s.sun[1] - s.sun[0]) / top * 100}%"></b><i style="width:${a.hours / top * 100}%;--c:#ffc93cbb"></i></u>${shade}</div>
-<div class="meter"><div><span>今天戶外濕度</span><span>${a.humidity == null ? '沒有資料' : Math.round(a.humidity) + '%'}，喜歡 ${s.hum[0]}–${s.hum[1]}%</span></div><u><b style="left:${s.hum[0]}%;width:${s.hum[1] - s.hum[0]}%"></b><i style="width:${a.humidity || 0}%;--c:#7cc4cbbb"></i></u></div>
+    return `<div class="head"><div><h1>${esc(p.name)}</h1><div class="sub"><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p><button type="button" class="pen" data-go="form:${id}" aria-label="編輯位置與盆器" title="編輯位置與盆器"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/></svg></button></div></div><button class="link" data-go="plants">返回</button></div>
+<div class="stats">${waterCard(id)}
+<section class="stat"><h2>盆土水分</h2>${pie(m.unknown ? 0 : m.level)}<p><b>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%'}</b><small>${m.unknown ? '澆過一次就能估計' : '估計值'}</small></p></section>
+<section class="stat"><h2>晴天直射日照</h2>${ring(a.hours, s.sun, top, '#e9ab1f', ['偏少', '剛好', '太多'], [s.sun[0] * 0.6, s.sun[1] + 1.5])}<p><b>${a.hours} 小時</b><small>適合 ${s.sun[0]}–${s.sun[1]} 小時</small></p></section>
+<section class="stat"><h2>今天戶外濕度</h2>${ring(a.humidity == null ? null : Math.round(a.humidity), s.hum, 100, '#3f9aa6', ['偏低', '剛好', '偏高'])}<p><b>${a.humidity == null ? '沒有資料' : Math.round(a.humidity) + '%'}</b><small>適合 ${s.hum[0]}–${s.hum[1]}%</small></p></section></div>
+<p class="muted key"><i></i>綠色外圈是適合的範圍</p>${shade}
 <div class="row even"><button class="btn alt" data-do="care" data-id="${id}" aria-haspopup="dialog">怎麼照顧</button><button class="btn alt" data-do="check" data-id="${id}">健康檢查</button></div>
 ${ph.length ? `<section class="block"><h2>生長照片</h2><div class="photos">${ph.map(l => `<figure><img alt="${esc(p.name)} ${l.at.slice(0, 10)}" data-photo="${esc(l.photoId)}" data-drive="${esc(l.driveId || '')}">${l.at.slice(5, 10).replace('-', '/')}${l.health ? `・健康 ${+l.health}/5` : ''}</figure>`).join('')}</div></section>` : ''}
 <section class="block"><h2>紀錄</h2><ul class="log">${L.slice(0, 40).map(l => `<li><time>${l.at.slice(5, 10).replace('-', '/')} ${l.at.slice(11)}</time><span>${esc(LOGNAME[l.type] || l.type)}${l.text ? '：' + esc(l.text) : ''}</span></li>`).join('') || '<li><time>還沒有</time><span>完成任務後會出現在這裡</span></li>'}</ul></section>
-<div class="row"><button class="btn alt" data-go="form:${id}">編輯位置與盆器</button><button class="btn warn" data-go="gone:${id}">它離開了</button><button class="btn warn end" data-do="del" data-id="${id}" aria-haspopup="dialog">刪除</button></div>`;
+<div class="row"><button class="btn warn" data-go="gone:${id}">它離開了</button><button class="btn warn end" data-do="del" data-id="${id}" aria-haspopup="dialog">刪除</button></div>`;
   },
   form(id) {
     const p = id ? get(id) : null, pl = p?.place || { kind: 'balcony', face: 4 };
@@ -172,7 +188,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.go === n || (b.dataset.go === 'plants' && /^(plant|form|gone|check)$/.test(n)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   if (n === 'form') formUi(); loadPhotos();
 }
-function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(n === 'plant' ? id : null); render(); }
+function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(plant|form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(n === 'plant' ? id : null); render(); }
 async function loadPhotos() {
   for (const img of document.querySelectorAll('img[data-photo]')) {
     try { let b = await photoDb('readonly', s => s.get(img.dataset.photo)); if (!b && img.dataset.drive && cloud()) { const j = await api('photo', { driveId: img.dataset.drive }); b = toBlob(j.image); await photoDb('readwrite', s => s.put(b, img.dataset.photo)); } if (b) { img.onload = () => URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); } } catch { /* 沒有照片就留空格 */ }
