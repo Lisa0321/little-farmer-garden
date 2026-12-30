@@ -201,7 +201,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.go === n || (b.dataset.go === 'plants' && /^(plant|care|logs|form|gone|check)$/.test(n)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   $('#cta').hidden = n !== 'plants'; if (n === 'form') formUi(); loadPhotos();
 }
-function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(plant|care|logs|form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(/^(plant|care|logs)$/.test(n) ? id : null); render(); }
+function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(plants?|care|logs|form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(/^(plant|care|logs)$/.test(n) ? id : null); render(); }
 async function loadPhotos() {
   for (const img of document.querySelectorAll('img[data-photo]')) {
     try { let b = await photoDb('readonly', s => s.get(img.dataset.photo)); if (!b && img.dataset.drive && cloud()) { const j = await api('photo', { driveId: img.dataset.drive }); b = toBlob(j.image); await photoDb('readwrite', s => s.put(b, img.dataset.photo)); } if (b) { img.onload = () => URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); } } catch { /* 沒有照片就留空格 */ }
