@@ -1,10 +1,11 @@
 // 用手機感測器量「窗戶朝哪邊」和「對面擋到幾度」。數值只在這台手機上計算，不需要 GPS。
 const touch = () => navigator.maxTouchPoints > 0;
-/** 可以用就回傳空字串，不能用就回傳原因 */
+/** 可以用就回傳 null，不能用就回傳 [標題, 原因] */
 export function unavailable() {
-  if (!touch() || !('DeviceOrientationEvent' in window)) return '用手機打開花園，就能用指南針量。';
-  if (!isSecureContext) return '花園放上網路（https）之後，才能用手機量。';
-  return '';
+  if (!touch()) return ['要用手機量', '這台裝置沒有方向感測器。用手機打開花園，就能量了。'];
+  if (!isSecureContext) return ['測試機不能量', '功能還在，線上版可以用。手機規定網址有加密（https）才能讀取方向，測試機沒有加密。'];
+  if (!('DeviceOrientationEvent' in window)) return ['這支手機不能量', '瀏覽器沒有提供方向感測器。'];
+  return null;
 }
 const HELP = {
   face: ['窗戶朝哪邊', '站在窗邊，手機平放、頂端指向窗外。', '就是這個方向'],

@@ -23,7 +23,7 @@ canvas:focus:not(:focus-visible){outline:0}
 #panel.tall{height:86dvh}
 body.low{--sheet:calc(85px + env(safe-area-inset-bottom))}#panel.low #view,#panel.low #demo,#panel.low #cta{display:none}#panel.low #tabs{border-top:0}
 #grip{height:26px;flex:none;display:grid;place-items:center;width:100%}#grip i{width:46px;height:5px;border-radius:3px;background:#dcc7ac}
-#view{flex:1;overflow-y:auto;padding:2px var(--gut) 22px;-webkit-overflow-scrolling:touch}
+#view{flex:1;overflow:hidden auto;padding:2px var(--gut) 22px;-webkit-overflow-scrolling:touch}
 #tabs{flex:none;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);padding:4px max(6px,50% - 330px) calc(4px + env(safe-area-inset-bottom))}
 #tabs button{min-height:50px;font-size:13px;line-height:1.2;color:var(--soft);display:grid;justify-items:center;gap:2px;align-content:center;border-radius:14px}
 #tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -54,6 +54,8 @@ button.stat{position:relative;background:var(--mist);border-color:transparent;bo
 .photos{display:flex;gap:9px;overflow-x:auto;padding-bottom:4px}.photos figure{margin:0;flex:none;width:112px;font-size:13px;color:var(--soft)}.photos img{width:112px;height:112px;object-fit:cover;border-radius:16px;background:var(--mist);display:block}
 .log{list-style:none;margin:0;padding:0;font-size:15px;display:grid;grid-template-columns:fit-content(50%) minmax(0,1fr);column-gap:14px}.log li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;padding:7px 0;border-top:1px solid var(--line)}.log time{color:var(--soft)}
 label.f{display:block;margin:14px 0 0;font-size:15px}label.f>input,label.f>select,label.f>textarea{display:block;width:100%;margin-top:5px;min-height:48px;padding:10px 13px;border:2px solid #dcc3a3;border-radius:14px;background:#fffdf8;font-size:16px}
+/* iPhone 的日期欄位會無視寬度、撐出畫面，要拿掉內建外觀才會聽話 */
+input[type=date]{-webkit-appearance:none;appearance:none;max-width:100%}input::-webkit-date-and-time-value{text-align:left;margin:0}
 .combo{position:relative}.combo #f-name{padding-right:52px}#f-open{position:absolute;right:2px;bottom:2px;width:48px;height:48px;display:grid;place-items:center}#f-open svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #species{position:absolute;z-index:4;top:calc(100% + 6px);left:0;right:0;max-height:min(280px,40dvh);overflow-y:auto;overscroll-behavior:contain;margin:0;padding:6px;list-style:none;background:var(--panel);border:2px solid #dcc3a3;border-radius:14px;box-shadow:0 8px 20px #4a322633}
 #species li{min-height:44px;display:flex;align-items:center;padding:0 12px;border-radius:10px;cursor:pointer}#species li:hover,#species li.on{background:var(--mist)}#species li[aria-selected=true]{color:var(--leaf-d)}

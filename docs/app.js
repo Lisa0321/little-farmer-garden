@@ -211,10 +211,14 @@ function formUi() {
   const s = Care.match($('#f-name').value), k = $('#f-place').value, has = $('#f-name').value.trim();
   $('#f-match').textContent = !has ? '' : s ? `我認識它，會用「${s.name}」的方式照顧。` : '我還不認識它，先選一個最像的類型：';
   $('#f-kindbox').hidden = !has || !!s; $('#f-facebox').hidden = !/balcony|window/.test(k); $('#f-blockbox').hidden = k === 'indoor'; $('#f-rainbox').hidden = k !== 'balcony';
-  const { heading, alt } = $('#pform').dataset, no = unavailable(); $('#f-compass').hidden = $('#f-facebox').hidden; $('#f-altbox').hidden = k === 'indoor' || !$('#f-block').checked;
-  document.querySelectorAll('#pform [data-do=face],#pform [data-do=height]').forEach(b => { b.hidden = !!no; });
-  $('#f-heading').textContent = heading !== '' ? `實測：${Care.FACES[$('#f-face').value]}，${heading} 度` : no || '分不出方位的話，用指南針量最快。';
-  $('#f-alt').textContent = alt !== '' ? `實測：太陽低於 ${alt} 度會被擋住` : '還沒量，先假設太陽低於 35 度會被擋住。' + no;
+  const { heading, alt } = $('#pform').dataset; $('#f-compass').hidden = $('#f-facebox').hidden; $('#f-altbox').hidden = k === 'indoor' || !$('#f-block').checked;
+  $('#f-heading').textContent = heading !== '' ? `實測：${Care.FACES[$('#f-face').value]}，${heading} 度` : '分不出方位的話，用指南針量最快。';
+  $('#f-alt').textContent = alt !== '' ? `實測：太陽低於 ${alt} 度會被擋住` : '還沒量，先假設太陽低於 35 度會被擋住。';
+}
+/** 不能量時跳出說明，回傳 true */
+function cantMeasure(instead) {
+  const no = unavailable(); if (!no) return false;
+  const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">${no[0]}</h2><div id="ask-p"><p>${no[1]}</p><p>${instead}</p></div><div class="row"><button type="button" class="btn end" data-do="ask-close" autofocus>知道了</button></div>`; d.showModal(); return true;
 }
 let undo = null, toastT;
 function toast(text, back) { const t = $('#toast'); t.replaceChildren(document.createTextNode(text)); undo = back || null; if (back) { const b = document.createElement('button'); b.textContent = '復原'; b.dataset.do = 'undo'; t.append(b); } t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), back ? 7000 : 3500); }
@@ -256,8 +260,8 @@ const DO = {
   del(id) { const p = get(id); if (!p) return; const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">刪除${esc(p.name)}</h2><p id="ask-p">確定要刪除嗎？種植紀錄也會一併刪除喔！</p><div class="row even"><button type="button" class="btn alt" data-do="ask-close" autofocus>取消</button><button type="button" class="btn" data-do="del-ok" data-id="${id}">確認</button></div>`; d.showModal(); },
   'ask-close'() { $('#ask').close(); }, 'del-ok'(id) { $('#ask').close(); const p = get(id); if (!p) return; erase(id); bubbleT = 0; go('plants'); refresh(); toast(`已刪除${p.name}`); },
   check(id) { editing = { id }; go('check:' + id); }, apply: id => finish(id, true), nosave: id => finish(id, false),
-  face() { measure('face', d => { const f = $('#pform'); if (!f) return; $('#f-face').value = Care.faceOf(d).face; f.dataset.heading = d; formUi(); toast(`朝向已填好：${Care.FACES[Care.faceOf(d).face]}`); }); },
-  height() { measure('height', d => { const f = $('#pform'); if (!f) return; f.dataset.alt = d; formUi(); toast(`已記下：${d} 度以下會被擋住`); }); },
+  face() { if (!cantMeasure('先在上面的選單手動選方向就好。')) measure('face', d => { const f = $('#pform'); if (!f) return; $('#f-face').value = Care.faceOf(d).face; f.dataset.heading = d; formUi(); toast(`朝向已填好：${Care.FACES[Care.faceOf(d).face]}`); }); },
+  height() { if (!cantMeasure('還沒量之前，先假設太陽低於 35 度會被擋住。')) measure('height', d => { const f = $('#pform'); if (!f) return; f.dataset.alt = d; formUi(); toast(`已記下：${d} 度以下會被擋住`); }); },
   async sync() { toast('同步中…'); try { await sync(cloud()); toast('同步完成'); render(); } catch (e) { toast('同步失敗：' + e.message); } },
   async testpush() { try { await api('testpush'); toast('已傳到你的 LINE'); } catch (e) { toast('傳送失敗：' + e.message); } },
   unlink() { localStorage.removeItem('garden.cloud'); render(); toast('已中斷，這台裝置上的資料還在'); },
