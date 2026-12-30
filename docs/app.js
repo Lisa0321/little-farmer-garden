@@ -81,8 +81,15 @@ function greet() {
 
 /* ---- 畫面 ---- */
 const BTN = { water: [['water', '澆好了'], ['stillwet', '土還濕，先不澆'], ['toodry', '乾過頭了，已澆']], fertilize: [['fertilize', '施好了'], ['skipfert', '這次跳過']], repot: [['repot', '換好了'], ['skiprepot', '先不換']], move: [['move', '移好了'], ['keep', '先不移']], check: [['check', '開始檢查']] };
-const taskCard = t => `<article class="task"><div class="top"><span class="ico ${t.type}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t.type]}</svg></span><div><h2>${esc(t.plant)}：${esc(t.title)}${t.urgency > 2 ? ' <span class="now">優先</span>' : ''}</h2><p>${esc(t.why)}</p><p class="how">${esc(t.how)}</p></div></div><div class="row">${BTN[t.type].map(([k, n], i) => `<button type="button" class="btn ${i ? 'alt' : ''}" data-do="${k}" data-id="${t.plantId}">${n}</button>`).join('')}</div></article>`;
+const taskCard = t => `<article class="task"><div class="top"><span class="ico ${t.type}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t.type]}</svg></span><div><h2><button type="button" class="name" data-go="plant:${t.plantId}">${esc(t.plant)}</button>：${esc(t.title)}${t.urgency > 2 ? ' <span class="now">優先</span>' : ''}</h2><p>${esc(t.why)}</p><p class="how">${esc(t.how)}</p></div></div><div class="row">${BTN[t.type].map(([k, n], i) => `<button type="button" class="btn ${i ? 'alt' : ''}" data-do="${k}" data-id="${t.plantId}">${n}</button>`).join('')}</div></article>`;
 const nice = k => { const d = Care.days(new Date(), k + 'T00:00'); return d <= 0 ? '今天' : d === 1 ? '明天' : d === 2 ? '後天' : `${+k.slice(5, 7)}/${+k.slice(8, 10)}（${d} 天後）`; };
+/* 今日：一起生活的里程碑。剛滿的留三天，免得那天沒打開就錯過 */
+const MARKS = [7, 30, 100, 200, 365, 500, 730, 1000], markName = n => n % 365 ? `${n} 天` : `${n / 365} 年`;
+function milestone(p) {
+  const age = Math.max(0, info[p.id].age), all = [...MARKS, ...[3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30].map(y => y * 365)], hit = all.find(m => age >= m && age - m < 3), next = all.find(m => m > age);
+  return hit ? { p, left: hit - age - 1, text: markName(hit) } : next ? { p, left: next - age, text: `再 ${next - age} 天滿 ${markName(next)}` } : null;
+}
+const rows = L => `<ul class="rows">${L.map(([p, text]) => `<li><button type="button" data-go="plant:${p.id}"><span>${esc(p.name)}</span><small>${text}</small></button></li>`).join('')}</ul>`;
 const opt = (o, v) => Object.entries(o).map(([k, n]) => `<option value="${esc(k)}" ${String(v) === k ? 'selected' : ''}>${esc(n.name || n)}</option>`).join('');
 /* 澆水、施肥防呆：只有小農夫判斷該做時，才會出現按鈕、也才記得下來 */
 const needs = (id, type) => !!info[id]?.tasks.some(t => t.type === type);
@@ -119,16 +126,21 @@ function waterCard(id) {
   if (needs(id, 'water')) return `<button type="button" class="stat due" data-go="today"><h2>下次澆水</h2>${drop}<p><b>今天該澆水</b><small>點這裡去回報</small></p></button>`;
   return `<section class="stat"><h2>下次澆水</h2>${drop}<p><b>${w.date ? w.big : '今天不用澆'}</b><small>${w.date && /^現在/.test(note) ? w.date : note}</small></p></section>`;
 }
+// 澆水以外的提醒：在植物資料提示一行，點了回到「今日」
+const TODO = { fertilize: '施肥', repot: '換盆', move: '換位置', check: '植物健檢' };
+const todo = id => { const L = [...new Set(info[id].tasks.map(t => TODO[t.type]).filter(Boolean))]; return L.length ? `<button type="button" class="todo" data-go="today">今天還有事要做：${L.join('、')}</button>` : ''; };
+// 還沒到時間就先澆了，也要能記。一天只記一次
+const wateredToday = id => logs().some(l => l.plantId === id && l.type === 'water' && l.at.slice(0, 10) === Care.key(new Date()));
 // 我的植物：位置分類，名稱最多四個字
 const SHORT = { yard: '露天', balcony: '陽台', window: '窗邊', indoor: '室內' };
 let place = '';
-const back = (id, title) => `<div class="head"><div><h1>${title}</h1><p>${esc(get(id).name)}</p></div><button class="link" data-go="plant:${id}">返回</button></div>`;
+const back = (id, title) => `<div class="head"><div><h1>${title}</h1><p>${esc(get(id).name)}</p></div><button class="link" data-do="back" data-id="plant:${id}">返回</button></div>`;
 const VIEWS = {
   today() {
     const P = plants();
     if (!P.length) return `<div class="head"><h1>花園還是空的</h1></div><p>先加入你正在種的植物，小農夫會依照品種、位置和天氣，告訴你什麼時候該做什麼。</p><div class="row"><button class="btn" data-go="form">加入第一株植物</button><button class="btn alt" data-do="demo">先看示範花園</button></div>`;
-    const next = P.map(p => ({ p, d: info[p.id].moisture.due })).filter(x => x.d > Care.key(new Date())).sort((a, b) => a.d < b.d ? -1 : 1).slice(0, 5);
-    return `<div class="head"><h1>${tasks.length ? `今天有 ${tasks.length} 件事` : '今天都照顧好了'}</h1></div>${loc().guess && !demo ? '<div class="note" style="margin:0 0 12px"><p>目前先用台北市估算。選好你的縣市，日照和天氣才會準。</p><button class="link" data-go="settings">選擇縣市</button></div>' : ''}${tasks.map(taskCard).join('')}${next.length ? `<section class="block"><h2>接下來澆水</h2><ul class="log">${next.map(x => `<li><time>${nice(x.d)}</time><span>${esc(x.p.name)}</span></li>`).join('')}</ul></section>` : ''}`;
+    const next = P.map(p => ({ p, d: info[p.id].moisture.due })).filter(x => x.d > Care.key(new Date())).sort((a, b) => a.d < b.d ? -1 : 1).slice(0, 5), marks = P.map(milestone).filter(Boolean).sort((a, b) => a.left - b.left), won = marks.filter(x => x.left < 0), soon = marks.filter(x => x.left > 0).slice(0, 3);
+    return `<div class="head"><h1>${tasks.length ? `今天有 ${tasks.length} 件事` : '今天都照顧好了'}</h1></div>${won.map(x => `<button type="button" class="cheer" data-go="plant:${x.p.id}">🎉 和${esc(x.p.name)}一起生活滿 ${x.text}了</button>`).join('')}${loc().guess && !demo ? '<div class="note" style="margin:0 0 12px"><p>目前先用台北市估算。選好你的縣市，日照和天氣才會準。</p><button class="link" data-go="settings">選擇縣市</button></div>' : ''}${tasks.map(taskCard).join('')}${next.length ? `<section class="block"><h2>接下來澆水</h2>${rows(next.map(x => [x.p, nice(x.d)]))}</section>` : ''}${soon.length ? `<section class="block"><h2>一起生活的日子</h2>${rows(soon.map(x => [x.p, x.text]))}</section>` : ''}`;
   },
   plants() {
     const P = plants(), G = all('plant').filter(p => p.status === 'gone');
@@ -140,12 +152,12 @@ const VIEWS = {
     const p = get(id); if (!p || !info[id]) return VIEWS.plants();
     const a = info[id], s = a.profile, m = a.moisture, L = logs().filter(l => l.plantId === id), top = Math.max(12, a.hours);
     const sun = p.place.kind === 'balcony' || p.place.kind === 'window' ? '朝' + Care.FACES[p.place.face] : '', shade = p.place.blocked ? `<p class="muted">已扣掉對面遮擋：太陽低於 ${+(p.place.blockAlt ?? 35)} 度不算${p.place.blockAlt == null ? '（假設值）' : ''}</p>` : '';
-    return `<div class="head"><div><h1>${esc(p.name)}</h1><div class="sub"><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p><button type="button" class="pen" data-go="form:${id}" aria-label="編輯位置與盆器" title="編輯位置與盆器"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/></svg></button></div></div><button class="link" data-go="plants">返回</button></div>
-<div class="stats">${waterCard(id)}
+    return `<div class="head"><div><h1>${esc(p.name)}</h1><div class="sub"><p>${esc(p.profile || p.guess ? '以' + (p.kind || p.species) + '照顧' : p.species)}・${sun}${esc(Care.PLACES[p.place.kind].name)}・種了 ${Math.max(0, a.age)} 天</p><button type="button" class="pen" data-go="form:${id}" aria-label="編輯位置與盆器" title="編輯位置與盆器"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/></svg></button></div></div><button class="link" data-do="back" data-id="${trail().filter(v => /^(today|plants)$/.test(v)).at(-1) || 'plants'}">返回</button></div>
+${todo(id)}<div class="stats">${waterCard(id)}
 <section class="stat"><h2>盆土水分</h2>${pie(m.unknown ? 0 : m.level)}<p><b>${m.unknown ? '還不知道' : Math.round(m.level * 100) + '%'}</b><small>${m.unknown ? '澆過一次就能估計' : '估計值'}</small></p></section>
 <section class="stat"><h2>晴天直射日照</h2>${ring(a.hours, s.sun, top, '#e9ab1f', ['偏少', '剛好', '太多'], [s.sun[0] * 0.6, s.sun[1] + 1.5])}<p><b>${a.hours} 小時</b><small>適合 ${s.sun[0]}–${s.sun[1]} 小時</small></p></section>
 <section class="stat"><h2>今天戶外濕度</h2>${ring(a.humidity == null ? null : Math.round(a.humidity), s.hum, 100, '#3f9aa6', ['偏低', '剛好', '偏高'])}<p><b>${a.humidity == null ? '沒有資料' : Math.round(a.humidity) + '%'}</b><small>適合 ${s.hum[0]}–${s.hum[1]}%</small></p></section></div>
-<p class="muted key"><i></i>綠色外圈是適合的範圍</p>${shade}
+<div class="under"><p class="muted key"><i></i>綠色外圈是適合的範圍</p>${needs(id, 'water') || wateredToday(id) ? '' : `<button type="button" class="link" data-do="early" data-id="${id}" aria-haspopup="dialog">我已經澆水了</button>`}</div>${shade}
 <div class="stats three"><button type="button" class="stat" data-go="care:${id}"><h2>養護小提示</h2><i aria-hidden="true">💡</i><small>土壤、施肥、換盆</small></button><button type="button" class="stat" data-do="check" data-id="${id}"><h2>植物健檢</h2><i aria-hidden="true">🩺</i><small>勾選症狀，看建議</small></button><button type="button" class="stat" data-go="logs:${id}"><h2>種植紀錄</h2><i aria-hidden="true">📖</i><small>${L.length ? `共 ${L.length} 筆` : '還沒有紀錄'}</small></button></div>
 <div class="row"><button class="btn warn" data-go="gone:${id}">它離開了</button><button class="btn warn end" data-do="del" data-id="${id}" aria-haspopup="dialog">刪除</button></div>`;
   },
@@ -160,7 +172,7 @@ const VIEWS = {
   },
   form(id) {
     const p = id ? get(id) : null, pl = p?.place || { kind: 'balcony', face: 4 };
-    return `<div class="head"><h1>${p ? '編輯 ' + esc(p.name) : '新增植物'}</h1><button class="link" data-go="${p ? 'plant:' + id : 'plants'}">取消</button></div><form id="pform" data-heading="${pl.heading ?? ''}" data-alt="${pl.blockAlt ?? ''}">
+    return `<div class="head"><h1>${p ? '編輯 ' + esc(p.name) : '新增植物'}</h1><button class="link" data-do="back" data-id="${p ? 'plant:' + id : 'plants'}">取消</button></div><form id="pform" data-heading="${pl.heading ?? ''}" data-alt="${pl.blockAlt ?? ''}">
 <div class="combo"><label class="f">植物名稱<input id="f-name" required maxlength="30" role="combobox" aria-expanded="false" aria-controls="species" aria-autocomplete="list" autocomplete="off" placeholder="例如：九層塔" value="${esc(p?.name)}"></label><button type="button" id="f-open" tabindex="-1" aria-label="打開植物清單"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><ul id="species" role="listbox" aria-label="植物清單" hidden></ul></div><p class="muted" id="f-match" style="margin-top:6px"></p>
 <label class="f" id="f-kindbox" hidden>它比較像哪一類<select id="f-kind">${Object.keys(Care.TYPES).map(k => `<option ${p?.kind === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
 <label class="f">放在哪裡<select id="f-place">${opt(Care.PLACES, pl.kind)}</select></label>
@@ -174,13 +186,13 @@ ${p ? '' : `<label class="f">上次澆水<select id="f-water"><option value="0">
   },
   gone(id) {
     const p = id && get(id);
-    return `<div class="head"><h1>${p ? esc(p.name) + '離開了' : '放進紀念角'}</h1><button class="link" data-go="plants">取消</button></div><p>每個會種花的人都種死過很多植物。把原因留下來，下一株就會更好。</p><form id="gform" data-id="${id || ''}">${p ? '' : '<label class="f">植物名稱<input id="g-name" required maxlength="30" placeholder="例如：萬壽菊"></label>'}<label class="f">最後看起來怎麼樣<select id="g-why"><option value="wet">葉子變黃、莖或根變軟變黑</option><option value="dry">整株乾枯、葉子脆掉</option><option value="dark">又細又長，慢慢倒下</option><option value="bug">有很多蟲或白粉</option><option value="end">開完花之後自然枯萎</option><option value="none">不知道</option></select></label><div class="row"><button class="btn">放進紀念角</button></div></form>`;
+    return `<div class="head"><h1>${p ? esc(p.name) + '離開了' : '放進紀念角'}</h1><button class="link" data-do="back" data-id="${p ? 'plant:' + id : 'plants'}">取消</button></div><p>每個會種花的人都種死過很多植物。把原因留下來，下一株就會更好。</p><form id="gform" data-id="${id || ''}">${p ? '' : '<label class="f">植物名稱<input id="g-name" required maxlength="30" placeholder="例如：萬壽菊"></label>'}<label class="f">最後看起來怎麼樣<select id="g-why"><option value="wet">葉子變黃、莖或根變軟變黑</option><option value="dry">整株乾枯、葉子脆掉</option><option value="dark">又細又長，慢慢倒下</option><option value="bug">有很多蟲或白粉</option><option value="end">開完花之後自然枯萎</option><option value="none">不知道</option></select></label><div class="row"><button class="btn">放進紀念角</button></div></form>`;
   },
   check(id) {
     const p = get(id); if (!p) return VIEWS.plants();
     const r = editing?.id === id ? editing : (editing = { id });
-    if (r.result) return `<div class="head"><h1>${esc(p.name)}：健康 ${+r.result.health}/5</h1></div><div class="note">${r.result.advice.map(t => `<p>${esc(t)}</p>`).join('')}</div>${Math.abs(r.result.adj - 1) > 0.03 ? `<p style="margin-top:12px">建議把澆水間隔${r.result.adj < 1 ? '拉長' : '縮短'}約 ${Math.round(Math.abs(1 / r.result.adj - 1) * 100)}%。</p>` : ''}<div class="row"><button class="btn" data-do="apply" data-id="${id}">存檔並套用</button><button class="btn alt" data-do="nosave" data-id="${id}">只存紀錄，不調整</button></div>`;
-    return `${back(id, '植物健檢')}<p>看看葉子正反面和土面，有出現的就勾起來。</p><form id="cform" data-id="${id}">${Object.entries(Care.SYMPTOMS).map(([k, n]) => `<label class="c"><input type="checkbox" name="s" value="${k}">${n}</label>`).join('')}<label class="c" style="border-top:1px solid var(--line)"><input type="checkbox" id="c-wet">手指插進土裡 2 公分，摸起來是濕的</label><div class="row"><button class="btn">看建議</button></div></form>`;
+    if (r.result) return `<div class="head"><h1>${esc(p.name)}：健康 ${+r.result.health}/5</h1><button class="link" data-do="recheck">返回</button></div><div class="note">${r.result.advice.map(t => `<p>${esc(t)}</p>`).join('')}</div>${Math.abs(r.result.adj - 1) > 0.03 ? `<p style="margin-top:12px">建議把澆水間隔${r.result.adj < 1 ? '拉長' : '縮短'}約 ${Math.round(Math.abs(1 / r.result.adj - 1) * 100)}%。</p>` : ''}<div class="row"><button class="btn" data-do="apply" data-id="${id}">存檔並套用</button><button class="btn alt" data-do="nosave" data-id="${id}">只存紀錄，不調整</button></div>`;
+    return `${back(id, '植物健檢')}<p>看看葉子正反面和土面，有出現的就勾起來。</p><form id="cform" data-id="${id}">${Object.entries(Care.SYMPTOMS).map(([k, n]) => `<label class="c"><input type="checkbox" name="s" value="${k}" ${r.picked?.includes(k) ? 'checked' : ''}>${n}</label>`).join('')}<label class="c" style="border-top:1px solid var(--line)"><input type="checkbox" id="c-wet" ${r.wet ? 'checked' : ''}>手指插進土裡 2 公分，摸起來是濕的</label><div class="row"><button class="btn">看建議</button></div></form>`;
   },
   sky() {
     const l = loc(), D = weather?.days || {}, t = new Date(), days = [...Array(7)].map((_, i) => Care.add(t, i)), s = Care.sunPos(t, l.lat, l.lon), H = Care.FACES.map((f, i) => [f, Care.sunHours({ kind: 'balcony', face: i }, t, l)]), max = Math.max(...H.map(h => h[1]), 1);
@@ -201,7 +213,22 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.go === n || (b.dataset.go === 'plants' && /^(plant|care|logs|form|gone|check)$/.test(n)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   $('#cta').hidden = n !== 'plants'; if (n === 'form') formUi(); loadPhotos();
 }
-function go(to) { if (to === 'form-gone') to = 'gone:'; compute(); view = to; const [n, id] = to.split(':'); if (/^(plants?|care|logs|form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(/^(plant|care|logs)$/.test(n) ? id : null); render(); }
+/* 上一頁：每換一個畫面就記一筆，離開表單時用取代的，免得按上一頁又回到填過的表單 */
+let leaving = false;
+const trail = () => history.state?.trail || [view];
+function go(to) {
+  if (to === 'form-gone') to = 'gone:';
+  if (to !== view) { const t = trail(), form = /^(form|gone|check)/.test(view); history[form ? 'replaceState' : 'pushState']({ trail: [...(form ? t.slice(0, -1) : t), to].slice(-60) }, ''); }
+  show(to);
+}
+addEventListener('popstate', () => {
+  leaving = false; if (!history.state?.trail) return; const t = trail(), to = t.at(-1), [n, id] = to.split(':'); document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  if (/^check:/.test(view) && editing?.result) { history.pushState({ trail: [...t, view] }, ''); return DO.recheck(); }
+  compute(); const gone = id && !info[id];
+  if (gone || to === view) return t.length > 1 ? history.back() : show('today');
+  if (n === 'check') editing = null; show(to);
+});
+function show(to) { compute(); view = to; const [n, id] = to.split(':'); if (/^(plants?|care|logs|form|gone|check|settings)$/.test(n)) sheet('tall'); else sheet(''); garden?.look(/^(plant|care|logs)$/.test(n) ? id : null); render(); }
 async function loadPhotos() {
   for (const img of document.querySelectorAll('img[data-photo]')) {
     try { let b = await photoDb('readonly', s => s.get(img.dataset.photo)); if (!b && img.dataset.drive && cloud()) { const j = await api('photo', { driveId: img.dataset.drive }); b = toBlob(j.image); await photoDb('readwrite', s => s.put(b, img.dataset.photo)); } if (b) { img.onload = () => URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); } } catch { /* 沒有照片就留空格 */ }
@@ -225,14 +252,14 @@ function toast(text, back) { const t = $('#toast'); t.replaceChildren(document.c
 
 /* ---- 動作 ---- */
 const PRAISE = { water: '咕嚕咕嚕，謝謝你！', stillwet: '記住了，它喝得比我想的慢，我晚點再提醒。', toodry: '辛苦了，下次我會早一點提醒。', fertilize: '吃飽飽，會長得更好！', repot: '新家好寬敞！先讓它休息一週。', move: '新位置很適合它。', keep: '好，先觀察看看。', skipfert: '好，下次再施。', skiprepot: '好，兩個月後再看。' };
-function report(id, act) {
+function report(id, act, early) {
   const p = get(id); if (!p) return;
   const kind = /^(water|toodry|stillwet)$/.test(act) ? 'water' : /^(fertilize|skipfert)$/.test(act) ? 'fertilize' : '';
-  if (kind) { compute(); if (!needs(id, kind)) { const why = kind === 'water' ? dryNote(id) : feedNote(id); refresh(); return toast(`${p.name}：${why}這次沒有記錄`); } }
+  if (kind) { compute(); if (early ? wateredToday(id) : !needs(id, kind)) { const why = kind === 'water' ? dryNote(id) : feedNote(id); refresh(); return toast(`${p.name}：${why}這次沒有記錄`); } }
   const old = p.adj || 1, type = act === 'toodry' ? 'water' : act, lid = log(id, type, act === 'toodry' ? { text: '乾過頭了' } : {});
   const adj = act === 'stillwet' ? old * 0.88 : act === 'toodry' ? old * 1.12 : old; if (adj !== old) save({ ...p, adj: Math.max(0.3, Math.min(2.5, adj)) });
   refresh(); toast(`${p.name}：${LOGNAME[type]}，已記下`, () => { put('log', lid, {}, true); if (adj !== old) save({ ...get(id), adj: old }); refresh(); });
-  say(PRAISE[act], 6000); if (garden && !/^(stillwet|keep|skip)/.test(act)) { sheet(''); garden.act(id, type); }
+  say(PRAISE[act], 6000); if (garden && !/^(stillwet|keep|skip)/.test(act)) { if (!early) sheet(''); garden.act(id, type); }
   if (act === 'move' || act === 'repot') { go('form:' + id); say(act === 'move' ? '幫我更新它的新位置。' : '新盆子多大？幫我改一下。'); }
 }
 const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
@@ -259,6 +286,10 @@ const DO = {
   place(k) { place = k; render(); $(`.places [data-id="${k}"]`).focus(); },
   del(id) { const p = get(id); if (!p) return; const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">刪除${esc(p.name)}</h2><p id="ask-p">確定要刪除嗎？種植紀錄也會一併刪除喔！</p><div class="row even"><button type="button" class="btn alt" data-do="ask-close" autofocus>取消</button><button type="button" class="btn" data-do="del-ok" data-id="${id}">確認</button></div>`; d.showModal(); },
   'ask-close'() { $('#ask').close(); }, 'del-ok'(id) { $('#ask').close(); const p = get(id); if (!p) return; erase(id); bubbleT = 0; go('plants'); refresh(); toast(`已刪除${p.name}`); },
+  early(id) { const p = get(id); if (!p) return; const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">記錄澆水</h2><p id="ask-p">今天沒有提醒要澆水。${esc(p.name)}已經澆過了嗎？</p><div class="row even"><button type="button" class="btn alt" data-do="ask-close" autofocus>取消</button><button type="button" class="btn" data-do="early-ok" data-id="${id}">已經澆了</button></div>`; d.showModal(); },
+  'early-ok'(id) { $('#ask').close(); report(id, 'water', true); },
+  back(to) { if (leaving) return; if (trail().at(-2) === to) { leaving = true; history.back(); } else go(to); },
+  recheck() { if (editing) delete editing.result; render(); $('#view').scrollTop = 0; },
   check(id) { editing = { id }; go('check:' + id); }, apply: id => finish(id, true), nosave: id => finish(id, false),
   face() { if (!cantMeasure('先在上面的選單手動選方向就好。')) measure('face', d => { const f = $('#pform'); if (!f) return; $('#f-face').value = Care.faceOf(d).face; f.dataset.heading = d; formUi(); toast(`朝向已填好：${Care.FACES[Care.faceOf(d).face]}`); }); },
   height() { if (!cantMeasure('還沒量之前，先假設太陽低於 35 度會被擋住。')) measure('height', d => { const f = $('#pform'); if (!f) return; f.dataset.alt = d; formUi(); toast(`已記下：${d} 度以下會被擋住`); }); },
@@ -303,7 +334,7 @@ document.addEventListener('submit', async e => {
     compute(); paint(); go('plant:' + p.id); say(old ? '新位置記下了！' : `歡迎${name}！我會好好看著它。`);
   }
   if (f.id === 'gform') { const id = f.dataset.id, why = $('#g-why').value, lesson = { wet: '多半是水太多、根悶壞了。下一株：土乾了才澆，底盤不留水，土裡多加珍珠石。', dry: '多半是缺水太久。下一株：跟著小農夫的提醒檢查土壤，出遠門前先澆透。', dark: '多半是陽光不夠。下一株：先看「日照天氣」，選最亮的位置。', bug: '病蟲害太晚發現。下一株：澆水時順便翻看葉背，並保持通風。', end: '一年生植物開完花就會結束，這是正常的，你沒有做錯。', none: '原因不明也沒關係。下一株每兩週做一次植物健檢，比較早發現變化。' }[why], n = id ? get(id).name : $('#g-name').value.trim(); if (!n) return; save({ ...(id ? get(id) : { id: uid(), species: Care.match(n)?.name || n, createdAt: stamp(), place: { kind: 'balcony' } }), name: n, status: 'gone', lesson, goneAt: stamp() }); compute(); paint(); go('plants'); say('謝謝它陪過我們。下一株我們會更懂。'); }
-  if (f.id === 'cform') { const id = f.dataset.id; editing.result = Care.diagnose(get(id), [...f.querySelectorAll('[name=s]:checked')].map(x => x.value), $('#c-wet').checked); render(); $('#view').scrollTop = 0; }
+  if (f.id === 'cform') { const id = f.dataset.id; editing.picked = [...f.querySelectorAll('[name=s]:checked')].map(x => x.value); editing.wet = $('#c-wet').checked; editing.result = Care.diagnose(get(id), editing.picked, editing.wet); render(); $('#view').scrollTop = 0; }
   if (f.id === 'lform') { const url = $('#l-url').value.trim(), c = { url, key: $('#l-key').value.trim() }, b = f.querySelector('.btn'); if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('網址不對，應該是 script.google.com 開頭、/exec 結尾'); b.disabled = true; try { setSetting('app', location.origin + location.pathname); await sync(c); LS.set('cloud', c); toast('連接成功'); render(); syncSoon(); } catch (x) { b.disabled = false; toast('連接失敗：' + x.message); } }
 });
 $('#restore').addEventListener('change', async e => { try { const j = JSON.parse(await e.target.files[0].text()), ok = Object.values(j).filter(r => r && r.id && r.kind && r.data && r.updatedAt); if (!ok.length) throw 0; let n = 0; ok.forEach(r => { if (!recs[r.id] || recs[r.id].updatedAt < r.updatedAt) { recs[r.id] = { ...r, dirty: true }; n++; } }); LS.set('recs', recs); dropGps(); refresh(); syncSoon(); toast(`還原完成，更新 ${n} 筆`); } catch { toast('這不是花園的備份檔'); } });
@@ -328,7 +359,7 @@ try {
 } catch (e) { console.error(e); $('#loading').textContent = '這台裝置開不了 3D 花園，但下方的照顧提醒都能用。'; }
 window.gardenStats = () => garden && garden.stats();
 const h = location.hash.slice(1); if (h.startsWith('plant:') && get(h.slice(6))) view = h;
-dropGps(); refresh(); render(); loadWeather(); sync();
+history.replaceState({ trail: [view] }, ''); dropGps(); refresh(); render(); loadWeather(); sync();
 setInterval(() => { if (!document.hidden) { const over = Date.now() - bubbleT; if (over > 9000) greet(); else if (over > 0) $('#bubble').hidden = true; } }, 1000);
 setInterval(() => { if (!document.hidden) paint(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadWeather(); sync(); refresh(); } });
