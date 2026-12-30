@@ -2,7 +2,7 @@
 使用乾淨的瀏覽器和示範資料，不會讀到真的花園紀錄。需要 Google Chrome。"""
 import base64, functools, http.server, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request
 
-VER, OUT = sys.argv[1], sys.argv[2]
+VER, OUT = (sys.argv + ['', ''])[1:3]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs')
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -90,9 +90,9 @@ def run(page, base, name, w, h, phone):
     seed(MANY[-1:]); full('今日-都照顧好了')
     seed(MANY); shot('俯瞰花園'); page.js("q('#mode')[0].click();await w(4500)"); shot('走進花園'); page.js("q('#mode')[0].click();await w(4000)")
     tab(0); full('今日-有提醒'); tab(1); full('我的植物'); plant(); full('植物資料')
-    if page.js("return !!q('[data-do=care]')[0]"): page.js("q('[data-do=care]')[0].click();await w(300)"); shot('怎麼照顧'); page.js("q('[data-do=care-close]')[0].click()")
+    for k, title in (('care', '養護小提示'), ('logs', '種植紀錄')): page.js(f"q('[data-go^=\"{k}:\"]')[0].click();await w(300)"); full(title); plant()
     if page.js("return !!q('[data-do=del]')[0]"): page.js("q('[data-do=del]')[0].click();await w(300)"); shot('刪除植物'); page.js("q('[data-do=ask-close]')[0].click()")
-    page.js("q('#view [data-do=check]')[0].click();await w(300)"); full('健康檢查')
+    page.js("q('#view [data-do=check]')[0].click();await w(300)"); full('植物健檢')
     page.js("q('#cform [name=s]')[0].click();q('#c-wet')[0].click();q('#cform button')[0].click();await w(300)"); full('檢查結果')
     plant(); page.js("q('[data-go^=\"form:\"]')[0].click();await w(300)"); full('編輯植物'); plant(); page.js("q('[data-go^=\"gone:\"]')[0].click();await w(300)"); full('植物離開了')
     tab(1); page.js("q('[data-go=form]')[0].click();await w(300)"); full('新增植物')
@@ -104,11 +104,14 @@ def run(page, base, name, w, h, phone):
     print(name, len(done), '張'); print('  ' + '\n  '.join(done))
 
 
-web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=ROOT)); threading.Thread(target=web.serve_forever, daemon=True).start()
-tmp = tempfile.mkdtemp(); s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
-chrome = subprocess.Popen([CHROME, '--headless=new', f'--remote-debugging-port={port}', '--remote-allow-origins=*', f'--user-data-dir={tmp}', '--hide-scrollbars', '--enable-unsafe-swiftshader', '--no-first-run', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-try:
-    p = Page(port); base = f'http://127.0.0.1:{web.server_port}/'
-    run(p, base, '手機', 414, 896, True); run(p, base, '電腦', 1440, 900, False)
-finally:
-    chrome.terminate(); chrome.wait(); web.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+def session(work):
+    """開一個暫時的伺服器和背景 Chrome，做完就全部關掉"""
+    web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=ROOT)); threading.Thread(target=web.serve_forever, daemon=True).start()
+    tmp = tempfile.mkdtemp(); s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
+    chrome = subprocess.Popen([CHROME, '--headless=new', f'--remote-debugging-port={port}', '--remote-allow-origins=*', f'--user-data-dir={tmp}', '--hide-scrollbars', '--enable-unsafe-swiftshader', '--no-first-run', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try: work(Page(port), f'http://127.0.0.1:{web.server_port}/')
+    finally: chrome.terminate(); chrome.wait(); web.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    session(lambda p, base: (run(p, base, '手機', 414, 896, True), run(p, base, '電腦', 1440, 900, False)))

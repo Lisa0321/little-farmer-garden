@@ -29,6 +29,7 @@
   <button id="grip" type="button" aria-label="展開或收合面板"><i></i></button>
   <div id="demo" hidden><span>這是示範花園，不會存檔</span><button type="button" data-do="demo-end">結束示範</button></div>
   <div id="view"></div>
+  <div id="cta" hidden><button type="button" class="btn" data-go="form">＋ 新增植物</button></div>
   <nav id="tabs" aria-label="主選單">
     <button type="button" data-go="today"><svg viewBox="0 0 24 24"><path d="M12 3s7 7.6 7 12a7 7 0 0 1-14 0c0-4.400 7-12 7-12z"/></svg>今日</button>
     <button type="button" data-go="plants"><svg viewBox="0 0 24 24"><path d="M5 13h14l-2 8H7zM12 13V7M12 8C7 9 5 6 5 3c4 0 7 2 7 5zM12 9c4 0 6-2 6-5-3 0-6 1-6 5z"/></svg>植物</button>
@@ -36,7 +37,6 @@
     <button type="button" data-go="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.200"/><circle cx="9" cy="17" r="2.200"/></svg>設定</button>
   </nav>
 </main>
-<dialog id="care" aria-label="怎麼照顧"></dialog>
 <dialog id="ask" role="alertdialog" aria-labelledby="ask-t" aria-describedby="ask-p"></dialog>
 <div id="toast" role="status"></div>
 <input id="restore" type="file" accept="application/json" hidden>
