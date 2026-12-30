@@ -15,6 +15,8 @@ const plants = () => all('plant').filter(p => p.status !== 'gone').sort((a, b) =
 const setting = (id, d) => recs['s-' + id]?.data?.v ?? d, setSetting = (id, v) => { const d = demo; demo = null; put('setting', 's-' + id, { v }); demo = d; };
 const stamp = (d = new Date()) => Care.key(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function save(p) { const { id, ...d } = p; put('plant', id, d); }
+// 刪除植物和它的所有紀錄。內容清空，只留「已刪除」的記號，接上雲端後另一台裝置才會跟著刪
+function erase(id) { logs().filter(l => l.plantId === id).forEach(l => { put('log', l.id, { at: '', type: '已刪除' }, true); if (l.photoId && !demo) photoDb('readwrite', s => s.delete(l.photoId)).catch(() => {}); }); put('plant', id, { name: '已刪除', species: '' }, true); }
 function log(plantId, type, extra = {}) { const id = uid(); put('log', id, { plantId, type, at: stamp(), ...extra }); return id; }
 
 const idb = new Promise(r => { try { const q = indexedDB.open('garden', 1); q.onupgradeneeded = () => q.result.createObjectStore('photos'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch { r(null); } });
@@ -125,7 +127,7 @@ ${a.tasks.map(taskCard).join('')}
 <div class="row even"><button class="btn alt" data-do="care" data-id="${id}" aria-haspopup="dialog">怎麼照顧</button><button class="btn alt" data-do="check" data-id="${id}">健康檢查</button></div>
 ${ph.length ? `<section class="block"><h2>生長照片</h2><div class="photos">${ph.map(l => `<figure><img alt="${esc(p.name)} ${l.at.slice(0, 10)}" data-photo="${esc(l.photoId)}" data-drive="${esc(l.driveId || '')}">${l.at.slice(5, 10).replace('-', '/')}${l.health ? `・健康 ${+l.health}/5` : ''}</figure>`).join('')}</div></section>` : ''}
 <section class="block"><h2>紀錄</h2><ul class="log">${L.slice(0, 40).map(l => `<li><time>${l.at.slice(5, 10).replace('-', '/')} ${l.at.slice(11)}</time><span>${esc(LOGNAME[l.type] || l.type)}${l.text ? '：' + esc(l.text) : ''}</span></li>`).join('') || '<li><time>還沒有</time><span>完成任務後會出現在這裡</span></li>'}</ul></section>
-<div class="row"><button class="btn alt" data-go="form:${id}">編輯位置與盆器</button><button class="btn warn" data-go="gone:${id}">它離開了</button></div>`;
+<div class="row"><button class="btn alt" data-go="form:${id}">編輯位置與盆器</button><button class="btn warn" data-go="gone:${id}">它離開了</button><button class="btn warn end" data-do="del" data-id="${id}" aria-haspopup="dialog">刪除</button></div>`;
   },
   form(id) {
     const p = id ? get(id) : null, pl = p?.place || { kind: 'balcony', face: 4 };
@@ -158,10 +160,10 @@ ${p ? '' : `<label class="f">上次澆水<select id="f-water"><option value="0">
 <section class="block"><h2>這個季節，各方向陽台的直射日照</h2><div class="bars">${H.map(([f, h]) => `<div><span>${f}</span><u><i style="width:${h / max * 100}%"></i></u><span>${h} 小時</span></div>`).join('')}</div><p class="muted" style="margin-top:8px">以晴天、上方有遮蔽的陽台估算。附近的大樓不在計算內，可以在植物資料裡勾選「被擋住」。</p></section><p class="muted" style="margin-top:14px">天氣資料：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）</p>`;
   },
   settings() {
-    const l = loc(), c = cloud(), g = garden?.stats();
+    const l = loc(), c = cloud();
     return `<div class="head"><h1>設定</h1></div><section><h2>我的位置</h2><p>${esc(l.name)}${l.guess ? '（預設）' : ''}</p><label class="f">選擇縣市<select id="city"><option value="">請選擇</option>${Object.keys(CITIES).map(n => `<option ${n === l.name ? 'selected' : ''}>${n}</option>`).join('')}</select></label><p class="muted" style="margin-top:7px">只用縣市查天氣和算太陽角度，不使用 GPS，也不會記錄你的住址。</p></section>
 <section class="block"><h2>LINE 推播與雲端同步</h2>${c ? `<p>已連接${LS.get('synced') ? '，上次同步 ' + LS.get('synced').slice(5).replace('-', '/').replace('T', ' ') : ''}。</p><div class="row"><button class="btn alt" data-do="sync">立即同步</button><button class="btn alt" data-do="testpush">傳測試推播</button><button class="btn warn" data-do="unlink">中斷連接</button></div>` : `<p>接上之後，手機和電腦會看到同一座花園，時間到了小農夫會傳 LINE 給你。</p><form id="lform"><label class="f">雲端網址<input id="l-url" type="url" required placeholder="https://script.google.com/macros/s/…/exec"></label><label class="f">花園密碼<input id="l-key" type="password" required autocomplete="off"></label><div class="row"><button class="btn">連接</button></div></form>`}</section>
-<section class="block"><h2>備份</h2><div class="row"><button class="btn alt" data-do="md">匯出 Obsidian 筆記</button><button class="btn alt" data-do="json">下載備份</button><button class="btn alt" data-do="restore">從備份還原</button></div></section>${g ? `<p class="muted" style="margin-top:20px">畫面 ${g.fps} fps・畫質 ${['高', '中', '省電'][g.tier]}・${g.calls} 次繪製・${Math.round(g.triangles / 1000)}k 面</p>` : ''}`;
+<section class="block"><h2>備份</h2><div class="row"><button class="btn alt" data-do="md">匯出 Obsidian 筆記</button><button class="btn alt" data-do="json">下載備份</button><button class="btn alt" data-do="restore">從備份還原</button></div></section>`;
   }
 };
 function render() {
@@ -222,6 +224,8 @@ const DO = {
   demo() { makeDemo(); $('#demo').hidden = false; go('today'); refresh(); }, 'demo-end'() { demo = null; $('#demo').hidden = true; go('today'); refresh(); },
   undo() { $('#toast').classList.remove('on'); undo && undo(); undo = null; },
   care(id) { const d = $('#care'); d.innerHTML = careCard(id); d.showModal(); d.scrollTop = 0; }, 'care-close'() { $('#care').close(); },
+  del(id) { const p = get(id); if (!p) return; const d = $('#ask'); d.innerHTML = `<h2 id="ask-t">刪除${esc(p.name)}</h2><p id="ask-p">確定要刪除嗎？種植紀錄也會一併刪除喔！</p><div class="row even"><button type="button" class="btn alt" data-do="ask-close" autofocus>取消</button><button type="button" class="btn" data-do="del-ok" data-id="${id}">確認</button></div>`; d.showModal(); },
+  'ask-close'() { $('#ask').close(); }, 'del-ok'(id) { $('#ask').close(); const p = get(id); if (!p) return; erase(id); bubbleT = 0; go('plants'); refresh(); toast(`已刪除${p.name}`); },
   check(id) { editing = { id }; go('check:' + id); }, apply: id => finish(id, true), nosave: id => finish(id, false),
   face() { measure('face', d => { const f = $('#pform'); if (!f) return; $('#f-face').value = Care.faceOf(d).face; f.dataset.heading = d; formUi(); toast(`朝向已填好：${Care.FACES[Care.faceOf(d).face]}`); }); },
   height() { measure('height', d => { const f = $('#pform'); if (!f) return; f.dataset.alt = d; formUi(); toast(`已記下：${d} 度以下會被擋住`); }); },
@@ -270,7 +274,7 @@ document.addEventListener('submit', async e => {
   if (f.id === 'lform') { const url = $('#l-url').value.trim(), c = { url, key: $('#l-key').value.trim() }, b = f.querySelector('.btn'); if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('網址不對，應該是 script.google.com 開頭、/exec 結尾'); b.disabled = true; try { setSetting('app', location.origin + location.pathname); await sync(c); LS.set('cloud', c); toast('連接成功'); render(); syncSoon(); } catch (x) { b.disabled = false; toast('連接失敗：' + x.message); } }
 });
 $('#restore').addEventListener('change', async e => { try { const j = JSON.parse(await e.target.files[0].text()), ok = Object.values(j).filter(r => r && r.id && r.kind && r.data && r.updatedAt); if (!ok.length) throw 0; let n = 0; ok.forEach(r => { if (!recs[r.id] || recs[r.id].updatedAt < r.updatedAt) { recs[r.id] = { ...r, dirty: true }; n++; } }); LS.set('recs', recs); dropGps(); refresh(); syncSoon(); toast(`還原完成，更新 ${n} 筆`); } catch { toast('這不是花園的備份檔'); } });
-$('#care').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+for (const d of ['#care', '#ask']) $(d).addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#grip').onclick = () => { const c = $('#panel').classList; sheet(c.contains('low') ? '' : c.contains('tall') ? '' : walking ? 'low' : 'tall'); };
 /* 兩種看法：俯瞰、走進花園。走進去時手機面板先收起來，畫面比較大 */
 let walking = false;
